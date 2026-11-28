@@ -119,9 +119,15 @@ struct VaultPage: View {
         }
     }
 
+    /// The login keyring is reached through `secret-tool` (libsecret-tools).
+    static var keyringAvailable: Bool { FileManager.default.isExecutableFile(atPath: "/usr/bin/secret-tool") }
+
     var rememberRow: AnyView {
         SwitchRow("Remember on this computer", isOn: $state.remember)
-            .subtitle("Keeps the vault key in your login keyring, so Cairn doesn't ask again here.")
+            .subtitle(Self.keyringAvailable
+                      ? "Keeps the vault key in your login keyring, so Cairn doesn't ask again here."
+                      : "Needs the libsecret-tools package (sudo apt install libsecret-tools).")
+            .insensitive(!Self.keyringAvailable)
     }
 
     var createForm: AnyView {

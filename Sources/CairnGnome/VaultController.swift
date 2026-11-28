@@ -86,6 +86,14 @@ extension MainView {
         }
     }
 
+    /// Drops the key from memory. A key remembered in the keyring stays there
+    /// (Forget removes it), so it unlocks again on the next start.
+    func lockVault() {
+        vault.key = nil
+        toastText = vault.isRemembered ? "Locked until Cairn starts again" : "Locked"
+        toast.signal()
+    }
+
     /// Stop remembering the key on this computer, and lock.
     func forgetVaultKey() {
         if let envelope = try? VaultStore.read(in: folder) { Self.vaultCache.remove(vaultID: envelope.id) }

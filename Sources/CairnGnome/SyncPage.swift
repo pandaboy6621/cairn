@@ -50,7 +50,8 @@ struct SyncPage: View {
                         PageHeader(title: "Sync",
                                    blurb: "Keep your computers' setups in step through a shared folder, such as one on your NAS.",
                                    icon: "emblem-synchronizing-symbolic", tint: "tint-purple")
-                        if state.enabled { onView } else { offView }
+                        // Until the folder has been read, neither "on" nor "off" is known.
+                        if state.phase == .loading { loadingView } else if state.enabled { onView } else { offView }
                         if case .failed(let message) = state.phase { problem(message) }
                     }
                     .padding(24, [.leading, .trailing])
@@ -59,6 +60,16 @@ struct SyncPage: View {
         }
         .hscrollbarPolicy(.never)
         .vexpand()
+    }
+
+    var loadingView: AnyView {
+        HStack(spacing: 12) {
+            Spinner()
+            Text("Reading the sync folder…")
+                .dimLabel()
+        }
+        .halign(.center)
+        .padding(24)
     }
 
     // MARK: Off

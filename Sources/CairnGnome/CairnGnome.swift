@@ -40,11 +40,14 @@ struct CairnGnome: App {
 /// A page in the sidebar.
 enum Destination: Hashable, Identifiable {
     case home
+    /// Sync, under Home like the Mac app's sidebar.
+    case sync
     case category(ChecklistCategory)
 
     var id: String {
         switch self {
         case .home: return "home"
+        case .sync: return "sync"
         case .category(let c): return c.rawValue
         }
     }
@@ -52,6 +55,7 @@ enum Destination: Hashable, Identifiable {
     var title: String {
         switch self {
         case .home: return "Home"
+        case .sync: return "Sync"
         case .category(let c): return Style.title(c)
         }
     }
@@ -59,6 +63,7 @@ enum Destination: Hashable, Identifiable {
     var icon: String {
         switch self {
         case .home: return "user-home-symbolic"
+        case .sync: return "emblem-synchronizing-symbolic"
         case .category(let c): return Style.icon(c)
         }
     }
@@ -66,6 +71,7 @@ enum Destination: Hashable, Identifiable {
     var tint: String {
         switch self {
         case .home: return "tint-blue"
+        case .sync: return "tint-purple"
         case .category(let c): return Style.tint(c)
         }
     }
@@ -94,7 +100,6 @@ struct MainView: View {
     @State var homeWide = true
     @State var showBackups = false
     @State var showRestore = false
-    @State var showSync = false
     @State var preferences = false
     @State var update = UpdateState()
     @State var vault = VaultState()
@@ -102,7 +107,7 @@ struct MainView: View {
 
     var destinations: [Destination] {
         let categories = checklist.map { LinuxChecklist.categories(in: $0) } ?? []
-        return [.home] + categories.map { .category($0) }
+        return [.home, .sync] + categories.map { .category($0) }
     }
 
     var view: Body {
@@ -139,15 +144,6 @@ struct MainView: View {
             VaultPage(state: $vault, folder: folder, actions: vaultActions)
                 .topToolbar { HeaderBar.empty() }
         }
-        .dialog(visible: $showSync, title: "Sync", width: 760, height: 820) {
-            SyncPage(state: sync, actions: syncActions)
-                .topToolbar { HeaderBar.empty() }
-            .alertDialog(visible: Binding { sync.confirm } set: { sync.confirm = $0 },
-                         heading: "Apply Changes from Your Other Computers?",
-                         body: "Cairn will make the \(sync.report?.changeCount ?? 0) changes in the preview on this computer. It asks for your password first.")
-            .response("Cancel", role: .close) { }
-            .response("Apply", appearance: .suggested, role: .default) { onMainLoop { runSyncRestore(apply: true) } }
-        }
         .preferencesDialog(visible: $preferences)
         .preferencesPage("General", icon: .custom(name: "emblem-system-symbolic")) { page in
             page
@@ -175,7 +171,7 @@ struct MainView: View {
                     ActionRow("Sync")
                         .subtitle(sync.enabled ? "On, through " + (sync.folder.map { BackupFolder.displayPath($0) } ?? "the backup folder") : "Off")
                         .suffix {
-                            Button("Open Sync") { preferences = false; showSync = true }
+                            Button("Open Sync") { preferences = false; onMainLoop { go(.sync) } }
                                 .flat()
                                 .valign(.center)
                         }
@@ -199,7 +195,7 @@ struct MainView: View {
                 case "backups": showBackups = true
                 case "restore": showRestore = true
                 case "restore-preview": homeActions.previewLatest(); onMainLoop { openRestore() }
-                case "sync": showSync = true
+                case "sync": selection = .sync
                 case "vault": selection = .category(.sensitive); openVault()
                 // A made-up key, to see the screen without creating a vault.
                 case "vault-recovery": selection = .category(.sensitive); vault.step = .recovery("ABCD-EFGH-JKLM-NPQR-STUV-WXYZ-2345-6789")
@@ -304,6 +300,7 @@ struct MainView: View {
     func badge(_ d: Destination) -> String {
         switch d {
         case .home: return ""
+        case .sync: return sync.incomingCount > 0 ? "\(sync.incomingCount)" : ""
         case .category(let c): return checklist.map { "\($0.count(in: c).total)" } ?? ""
         }
     }
@@ -337,11 +334,19 @@ struct MainView: View {
                 .button(update.bannerButton) { onMainLoop { updateBannerClicked() } }
             HomePage(data: homeData, actions: homeActions)
                 .visible(selection == .home)
+            SyncPage(state: sync, actions: syncActions)
+                .visible(selection == .sync)
+                .alertDialog(visible: Binding { sync.confirm } set: { sync.confirm = $0 },
+                             heading: "Apply Changes from Your Other Computers?",
+                             body: "Cairn will make the \(sync.report?.changeCount ?? 0) changes in the preview on this computer. It asks for your password first.")
+                .response("Cancel", role: .close) { }
+                .response("Apply", appearance: .suggested, role: .default) { onMainLoop { runSyncRestore(apply: true) } }
             ForEach(destinations.compactMap { d -> ChecklistCategory? in
                 if case .category(let c) = d { return c } else { return nil }
             }, id: \.self) { category in
                 CategoryPage(checklist: $checklist, apps: apps, category: category, vault: vault,
                              vaultButtons: VaultButtons(open: { onMainLoop { openVault() } },
+                                                        lock: { onMainLoop { lockVault() } },
                                                         change: { onMainLoop { openChangeVaultPassword() } },
                                                         forget: { onMainLoop { forgetVaultKey() } },
                                                         save: { refs in onMainLoop { saveSecrets(refs) } }))
@@ -370,6 +375,7 @@ struct MainView: View {
         guard let list = checklist else { return "" }
         switch selection {
         case .home: return scannedAt.map { "Scanned at " + Style.time($0) } ?? ""
+        case .sync: return sync.enabled ? HomeCardText.syncStatus(on: true, syncing: sync.phase == .syncing, pending: sync.incomingCount, lastSync: sync.lastSync) : "Off"
         case .category(let c):
             let n = list.count(in: c)
             return "\(n.checked) of \(n.total) selected"
@@ -535,7 +541,7 @@ struct MainView: View {
                     refreshBackups: { loadSnapshots() },
                     viewChanges: { openRestore() },
                     openBackups: { showBackups = true },
-                    openSync: { showSync = true },
+                    openSync: { onMainLoop { go(.sync) } },
                     syncNow: { onMainLoop { syncNow() } },
                     turnOffSync: { setSync(false) })
     }
@@ -601,6 +607,7 @@ struct MainView: View {
 /// What the Sensitive page's vault buttons do.
 struct VaultButtons {
     var open: () -> Void
+    var lock: () -> Void
     var change: () -> Void
     var forget: () -> Void
     var save: ([String]) -> Void
@@ -710,6 +717,11 @@ struct CategoryPage: View {
             Spinner()
                 .visible(vault.capturing)
             Menu(icon: .default(icon: .openMenu)) {
+                if vault.key == nil {
+                    MenuButton("Unlock…") { vaultButtons.open() }
+                } else {
+                    MenuButton("Lock") { vaultButtons.lock() }
+                }
                 MenuButton("Change Password…") { vaultButtons.change() }
                 if vault.isRemembered {
                     MenuButton("Forget on This Computer") { vaultButtons.forget() }
