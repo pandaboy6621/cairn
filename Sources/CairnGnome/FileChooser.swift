@@ -75,9 +75,7 @@ enum FileChooser {
         guard var path else { return }
         // A NAS share picked in the sidebar comes through gvfs; use the faster
         // kernel mount of the same share when there is one.
-        if let mounts = try? String(contentsOfFile: "/proc/mounts", encoding: .utf8) {
-            path = GvfsPath.preferKernelMount(path, mounts: mounts)
-        }
+        path = GvfsPath.preferKernelMount(path, mounts: GvfsPath.procMounts())
         let url = URL(fileURLWithPath: path)
         MainActor.assumeIsolated { request.done(url) }
     }
