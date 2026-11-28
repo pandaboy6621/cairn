@@ -155,6 +155,20 @@ public struct CommandPolicy: Sendable {
         return false
     }
 
+    /// Everything `readOnly` allows, plus `systemctl --user` on Cairn's own
+    /// auto-backup units (and no others): reload, enable/disable, start/stop.
+    public static let systemdUser = CommandPolicy { command in
+        if readOnly.allows(command) { return true }
+        let args = command.arguments
+        guard command.program == "systemctl", args.first == "--user", args.count >= 2 else { return false }
+        if args == ["--user", "daemon-reload"] { return true }
+        var rest = Array(args.dropFirst())
+        let verb = rest.removeFirst()
+        guard ["enable", "disable", "start", "stop"].contains(verb) else { return false }
+        if rest.first == "--now" { rest.removeFirst() }
+        return !rest.isEmpty && rest.allSatisfy { SystemdAutoBackup.units.contains($0) }
+    }
+
     /// Everything `readOnly` allows, plus reading one saved Wi-Fi or network
     /// share password from the Keychain. Only the vault's capture step uses
     /// this, and macOS asks the user to approve each read.

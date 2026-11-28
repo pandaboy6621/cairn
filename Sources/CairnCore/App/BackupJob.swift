@@ -1,0 +1,62 @@
+import Foundation
+
+/// One backup, as `cairn backup` and the auto-backup runs do it: scan, save a
+/// snapshot if anything changed (keeping last time's unchecked items unchecked),
+/// and with sync on, publish this computer's changes. Read-only on the computer.
+public enum BackupJob {
+    public struct Result: Sendable {
+        public var outcome: BackupRun.Outcome
+        /// Lines worth printing or logging, in order. With `auto`, only when something happened.
+        public var lines: [String]
+        /// Problems worth showing on stderr (scanner warnings only when not `auto`).
+        public var problems: [String]
+        /// Changes from other computers waiting to be applied (sync on only).
+        public var syncWaiting: Int
+    }
+
+    public static func run(folder: URL, auto: Bool, force: Bool = false, now: Date = Date()) throws -> Result {
+        let backup = BackupRun(folder: folder)
+        let report = SetupScanner().scan()
+        let previous = backup.previousExclusions(device: report.manifest.device.name)
+        let captured = Set(VaultStore.readSecrets(in: folder, device: report.manifest.device.name).secrets.keys)
+        let (manifest, excluded) = BackupRun.select(report.manifest, excluding: previous,
+                                                    hasVault: VaultStore.exists(in: folder), captured: captured)
+        let result = try backup.run(manifest, excluded: excluded, trigger: auto ? .auto : .manual, force: force)
+
+        let stamp = auto ? "[\(ISO8601DateFormatter().string(from: now))] " : ""
+        var lines: [String] = []
+        var problems: [String] = auto ? [] : report.warnings.map { "warning: \($0)" }
+        for s in result.flushed { lines.append("\(stamp)Copied queued snapshot \(s.id) to \(BackupFolder.displayPath(folder))") }
+        switch result.outcome {
+        case .saved(let s):
+            lines.append("\(stamp)Saved snapshot \(s.id) (\(s.info.summary)) in \(BackupFolder.displayPath(s.url))")
+        case .queued(let s):
+            lines.append("\(stamp)\(BackupFolder.displayPath(folder)) is offline; queued snapshot \(s.id) until it's back.")
+        case .unchanged(let s):
+            if !auto { lines.append("No changes since snapshot \(s.id).") }
+        }
+
+        // With sync on, share this computer's changes too (writes only this
+        // computer's sync files; changes from others wait to be applied).
+        var waiting = 0
+        let local = SyncLocal()
+        let mode = local.mode()
+        let store = SyncStore(root: local.syncRoot(mode: mode, backupFolder: folder), me: try? local.identity().deviceID)
+        let device = report.manifest.device
+        if store.config(device: device.name).enabled, mode == .direct || backup.folderIsAvailable() {
+            let run = SyncRun(store: store, device: device, identity: try? local.identity(), trusted: local.trust().ids)
+            let plan = run.plan(local: report.manifest, secrets: VaultStore.readSecrets(in: folder, device: device.name))
+            waiting = plan.incoming.count
+            do {
+                try run.publish(plan)
+                if !plan.outgoing.isEmpty || !auto {
+                    lines.append("\(stamp)Sync: published \(plan.outgoing.count) change(s)"
+                        + (plan.incoming.isEmpty ? "." : "; \(plan.incoming.count) waiting from your other computers."))
+                }
+            } catch {
+                problems.append("\(stamp)sync: \(error.localizedDescription)")
+            }
+        }
+        return Result(outcome: result.outcome, lines: lines, problems: problems, syncWaiting: waiting)
+    }
+}

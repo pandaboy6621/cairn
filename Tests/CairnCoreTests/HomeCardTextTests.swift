@@ -46,3 +46,12 @@ import Testing
                 == "This computer already matches")
     }
 }
+
+@Suite struct HomeCardAutoBackupTests {
+    @Test func saysWhenBackupsAreAutomatic() {
+        let now = Date(timeIntervalSince1970: 1_795_000_000)
+        #expect(HomeCardText.backupDetail(lastBackup: now.addingTimeInterval(-7200), automatic: true, now: now)
+                == "Last backup 2 hours ago. Backs up automatically.")
+        #expect(HomeCardText.backupDetail(lastBackup: nil, automatic: true).hasSuffix(" Backs up automatically."))
+    }
+}

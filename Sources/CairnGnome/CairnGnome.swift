@@ -19,6 +19,8 @@ struct CairnGnome: App {
     init() {
         // sudo runs `cairn-gnome --askpass` to ask for the password during a restore.
         if CommandLine.arguments.contains("--askpass") { exit(Askpass.run()) }
+        // The auto-backup timer runs `cairn-gnome --backup` (the AppImage has no separate cairn).
+        if CommandLine.arguments.contains("--backup") { exit(AutoBackupRun.run()) }
         // Opened as an AppImage: put Cairn in the app grid so it needn't be found in a terminal.
         AppImageIntegration.integrateIfNeeded()
         app = AdwaitaApp(id: "dev.cairn.Cairn")
@@ -99,6 +101,7 @@ struct MainView: View {
     @State var backUpToFolder: Signal = .init()
     @State var chooseBackupFile: Signal = .init()
     @State var update = UpdateState()
+    @State var autoBackupOn = SystemdAutoBackup().status != nil
 
     var destinations: [Destination] {
         let categories = checklist.map { LinuxChecklist.categories(in: $0) } ?? []
@@ -161,6 +164,10 @@ struct MainView: View {
                     ActionRow("Backups found")
                         .subtitle(snapshots.isEmpty ? "None in this folder yet"
                                   : "\(snapshots.count) in this folder, from \(Set(snapshots.map(\.info.device)).count) computer\(Set(snapshots.map(\.info.device)).count == 1 ? "" : "s")")
+                    SwitchRow("Back up automatically", isOn: Binding { autoBackupOn } set: { on in
+                        onMainLoop { setAutoBackup(on) }
+                    })
+                    .subtitle("Daily, after you log in, and soon after your apps or settings change. Only saves when something changed.")
                     ActionRow("Find backups automatically")
                         .subtitle("Cairn looks for backups in the backup folder, including ones from your other computers.")
                 }
@@ -473,7 +480,7 @@ struct MainView: View {
     var homeData: HomeData {
         HomeData(checklist: checklist, scanning: scanning, scannedAt: scannedAt, saving: saving, folder: folder,
                  myBackups: mySnapshots, allBackups: snapshots, preview: homePreview, sync: sync, warnings: warnings,
-                 threeAcross: homeWide)
+                 threeAcross: homeWide, autoBackup: autoBackupOn)
     }
 
     var homeActions: HomeActions {
