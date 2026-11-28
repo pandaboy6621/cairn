@@ -27,4 +27,26 @@ public enum GvfsPath {
         if let user = url.user, !user.isEmpty { mount += ",user=\(user)" }
         return (["/run/user/\(uid)/gvfs/\(mount)"] + rest).joined(separator: "/")
     }
+
+    /// A gvfs path on a share that's also mounted by the kernel (an /etc/fstab
+    /// cifs mount, much faster than gvfs): the same folder through that mount.
+    /// `mounts` is /proc/mounts' text. Anything else comes back unchanged.
+    public static func preferKernelMount(_ path: String, mounts: String) -> String {
+        guard let r = path.range(of: "/gvfs/"),
+              let share = SyncFolder.gvfsShare(path), share.hasPrefix("smb://"),
+              let url = URL(string: share), let host = url.host?.lowercased() else { return path }
+        let shareName = url.path.split(separator: "/").first.map { $0.lowercased() } ?? ""
+        let after = path[r.upperBound...]
+        let rest = after.split(separator: "/", maxSplits: 1).dropFirst().first.map(String.init)
+        for line in mounts.split(separator: "\n") {
+            let f = line.split(separator: " ")
+            guard f.count >= 3, f[2] == "cifs" || f[2] == "smb3" else { continue }
+            let source = f[0].lowercased().replacingOccurrences(of: "\\040", with: " ")
+            let point = String(f[1]).replacingOccurrences(of: "\\040", with: " ")
+            if source == "//\(host)/\(shareName)" {
+                return rest.map { point + "/" + $0 } ?? point
+            }
+        }
+        return path
+    }
 }

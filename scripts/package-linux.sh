@@ -95,6 +95,7 @@ Architecture: $arch
 Maintainer: Cairn <66539261+pandaboy6621@users.noreply.github.com>
 Installed-Size: $size
 Depends: $depends
+Recommends: libsecret-tools
 Section: utils
 Priority: optional
 Homepage: https://github.com/pandaboy6621/cairn

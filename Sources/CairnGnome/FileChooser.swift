@@ -72,7 +72,12 @@ enum FileChooser {
             g_free(u)
         }
         g_object_unref(UnsafeMutableRawPointer(file))
-        guard let path else { return }
+        guard var path else { return }
+        // A NAS share picked in the sidebar comes through gvfs; use the faster
+        // kernel mount of the same share when there is one.
+        if let mounts = try? String(contentsOfFile: "/proc/mounts", encoding: .utf8) {
+            path = GvfsPath.preferKernelMount(path, mounts: mounts)
+        }
         let url = URL(fileURLWithPath: path)
         MainActor.assumeIsolated { request.done(url) }
     }

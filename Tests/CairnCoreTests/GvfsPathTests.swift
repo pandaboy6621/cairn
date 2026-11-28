@@ -38,3 +38,22 @@ import Testing
         #expect(BackupFolder.displayPath(URL(fileURLWithPath: "/mnt/backups")) == "/mnt/backups")
     }
 }
+
+@Suite struct KernelMountTests {
+    static let mounts = """
+    /dev/nvme0n1p2 / ext4 rw,relatime 0 0
+    systemd-1 /mnt/nas-home autofs rw,relatime 0 0
+    //nas.local/home /mnt/nas-home cifs rw,relatime,vers=3.0 0 0
+    """
+
+    @Test func usesTheKernelMountOfTheSameShare() {
+        #expect(GvfsPath.preferKernelMount("/run/user/1000/gvfs/smb-share:server=nas.local,share=home/Backups/Cairn", mounts: Self.mounts)
+                == "/mnt/nas-home/Backups/Cairn")
+        #expect(GvfsPath.preferKernelMount("/run/user/1000/gvfs/smb-share:server=nas.local,share=home", mounts: Self.mounts)
+                == "/mnt/nas-home")
+        // Another share, or no gvfs at all: unchanged.
+        #expect(GvfsPath.preferKernelMount("/run/user/1000/gvfs/smb-share:server=nas.local,share=media/x", mounts: Self.mounts)
+                == "/run/user/1000/gvfs/smb-share:server=nas.local,share=media/x")
+        #expect(GvfsPath.preferKernelMount("/home/someone/Backups", mounts: Self.mounts) == "/home/someone/Backups")
+    }
+}

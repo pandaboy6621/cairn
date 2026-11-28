@@ -70,7 +70,7 @@ struct VaultCommand: ParsableCommand {
             let e = try VaultStore.read(in: folder)
             print("Vault in \(BackupFolder.displayPath(folder)): \(e.kdf), \(e.kdfParams.iterations) iterations, version \(e.v).")
             let remembered = Vault.cachedKey(for: e, cache: PlatformVaultKeyCache.make()) != nil
-            print(remembered ? "This Mac remembers the vault key." : "This Mac asks for the vault password each time.")
+            print(remembered ? "This computer remembers the vault key." : "This computer asks for the vault password each time.")
         }
     }
 
