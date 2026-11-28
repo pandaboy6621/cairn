@@ -40,6 +40,14 @@ import Testing
         var moved = env; moved["APPIMAGE"] = "/home/someone/Apps/Cairn.AppImage"
         #expect(AppImageIntegration.integrateIfNeeded(environment: moved, home: home))
         #expect(try String(contentsOf: launcher, encoding: .utf8).contains("/home/someone/Apps/Cairn.AppImage"))
+
+        // A newer AppImage carrying the symbolic icon adds it, even with the launcher already right.
+        let symbolic = home.appendingPathComponent(".local/share/icons/hicolor/symbolic/apps/dev.cairn.Cairn-symbolic.svg")
+        #expect(!FileManager.default.fileExists(atPath: symbolic.path))
+        try "<svg/>".write(to: appDir.appendingPathComponent("dev.cairn.Cairn-symbolic.svg"), atomically: true, encoding: .utf8)
+        #expect(AppImageIntegration.integrateIfNeeded(environment: moved, home: home))
+        #expect(FileManager.default.fileExists(atPath: symbolic.path))
+        #expect(!AppImageIntegration.integrateIfNeeded(environment: moved, home: home))
     }
 
     @Test func linuxReleaseFileNames() {

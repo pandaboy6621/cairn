@@ -29,6 +29,8 @@ stage() { # root folder: the files both packages share, below <root>/usr
     strip --strip-unneeded "$root/usr/bin/cairn-gnome" "$root/usr/bin/cairn"
     install -Dm644 linux/dev.cairn.Cairn.desktop "$root/usr/share/applications/dev.cairn.Cairn.desktop"
     install -Dm644 linux/dev.cairn.Cairn.svg "$root/usr/share/icons/hicolor/scalable/apps/dev.cairn.Cairn.svg"
+    # The one-colour version GNOME shows on notifications.
+    install -Dm644 linux/dev.cairn.Cairn-symbolic.svg "$root/usr/share/icons/hicolor/symbolic/apps/dev.cairn.Cairn-symbolic.svg"
     for size in 48 128 256; do
         mkdir -p "$root/usr/share/icons/hicolor/${size}x${size}/apps"
         rsvg-convert -w $size -h $size linux/dev.cairn.Cairn.svg -o "$root/usr/share/icons/hicolor/${size}x${size}/apps/dev.cairn.Cairn.png"
@@ -112,6 +114,7 @@ if [ "$what" = appimage ] || [ "$what" = all ]; then
     stage "$appdir"
     cp linux/dev.cairn.Cairn.desktop "$appdir/dev.cairn.Cairn.desktop"
     cp linux/dev.cairn.Cairn.svg "$appdir/dev.cairn.Cairn.svg"
+    cp linux/dev.cairn.Cairn-symbolic.svg "$appdir/dev.cairn.Cairn-symbolic.svg"
     cp "$appdir/usr/share/icons/hicolor/256x256/apps/dev.cairn.Cairn.png" "$appdir/.DirIcon"
     cat > "$appdir/AppRun" <<'APPRUN'
 #!/bin/sh
