@@ -410,4 +410,60 @@ import Testing
         #expect(marks == "smb://alex@nas.example/home\ndav://files.example.com/remote\n")
         #expect(try Self.runKit(m, fontsFrom: nil, home: home, apply: false).contains("smb://alex@nas.example/home is already in Files"))
     }
+
+    // MARK: The Mac's Dock as GNOME dock favourites
+
+    static let macDock = ["/System/Library/CoreServices/Finder.app", "/Applications/Safari.app", "/Applications/Brave Browser.app",
+                          "spacer", "/Applications/Visual Studio Code.app", "/System/Applications/Utilities/Terminal.app",
+                          "/Applications/Some Unknown Thing.app", "/System/Applications/System Settings.app"]
+
+    @Test func macDockBecomesFavouriteCandidatesInOrder() {
+        let packages = [PackageItem(id: "brave-browser", kind: .cask, resolvers: ["brew": "brave-browser"]),
+                        PackageItem(id: "visual-studio-code", kind: .cask, resolvers: ["brew": "visual-studio-code"])]
+        let favs = DockFavorites.linux(dock: Self.macDock, packages: packages)
+        #expect(favs.first == ["org.gnome.Nautilus.desktop"])
+        #expect(favs.contains { $0.contains("brave-browser.desktop") })
+        #expect(favs.contains { $0.contains("code.desktop") })
+        #expect(favs.contains { $0.first == "org.gnome.Ptyxis.desktop" })
+        #expect(favs.last == ["org.gnome.Settings.desktop"])
+        #expect(!favs.joined().contains { $0.lowercased().contains("safari") }) // Mac-only
+        // Same order as the Dock.
+        let brave = favs.firstIndex { $0.contains("brave-browser.desktop") }!, code = favs.firstIndex { $0.contains("code.desktop") }!
+        #expect(brave < code)
+    }
+
+    @Test func kitPinsTheDockAppsThatAreInstalled() throws {
+        let home = try Self.temp(), bin = try Self.temp()
+        defer { for u in [home, bin] { try? FileManager.default.removeItem(at: u) } }
+        let log = bin.appendingPathComponent("set.log").path
+        try Self.write("#!/bin/bash\ncase \"$1\" in get) echo \"['firefox_firefox.desktop']\";; set) echo \"$4\" > '\(log)';; esac\n",
+                       to: bin.appendingPathComponent("gsettings"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appendingPathComponent("gsettings").path)
+        for id in ["org.gnome.Nautilus.desktop", "brave-browser.desktop", "org.gnome.Ptyxis.desktop"] {
+            try Self.write("[Desktop Entry]\n", to: home.appendingPathComponent(".local/share/applications/\(id)"))
+        }
+        let m = Manifest(device: Device(name: "test-mac", os: "macos", osVersion: "26.1"), created: Date(timeIntervalSince1970: 0),
+                         packages: [PackageItem(id: "brave-browser", kind: .cask, resolvers: ["brew": "brave-browser"])],
+                         layout: Layout(dock: DockLayout(apps: Self.macDock)))
+        let kit = PlatformExport.make(m, for: .linux)
+        #expect(!kit.checklist().contains("The Dock, display arrangement"))
+        func run(_ apply: Bool) throws -> String {
+            let dir = try Self.temp()
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let folder = try kit.write(into: dir)
+            let p = Process(), pipe = Pipe()
+            p.executableURL = URL(fileURLWithPath: "/bin/bash")
+            p.arguments = [folder.appendingPathComponent("setup.sh").path] + (apply ? ["--apply"] : [])
+            p.environment = ["PATH": bin.path + ":" + (try PlatformExportTests.systemTools(in: dir)).path, "HOME": home.path]
+            p.standardOutput = pipe; p.standardError = pipe
+            try p.run(); p.waitUntilExit()
+            return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        }
+        let want = "['org.gnome.Nautilus.desktop', 'brave-browser.desktop', 'org.gnome.Ptyxis.desktop']"
+        let dry = try run(false)
+        #expect(dry.contains("would change dock favourites from ['firefox_firefox.desktop'] to \(want)"))
+        #expect(dry.contains("skipped 3 Dock app(s) not installed here"))
+        _ = try run(true)
+        #expect(try String(contentsOfFile: log, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) == want)
+    }
 }

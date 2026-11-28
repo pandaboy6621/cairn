@@ -62,6 +62,8 @@ public struct PlatformExport: Equatable, Sendable {
     public var autostart: [LoginItem] = []
     public struct DefaultApp: Equatable, Sendable { public var type: String; public var app: String }
     public var defaultApps: [DefaultApp] = []
+    /// Linux from a Mac backup: dock favourites in the Dock's order, launcher ids to try for each.
+    public var dockFavorites: [[String]] = []
     /// Repositories that can't be added by the script (no signing key, or odd values).
     public var reposByHand: [String] = []
     /// apt packages from a Linux backup: they have no dnf names, which isn't worth listing one by one.
@@ -207,6 +209,9 @@ public struct PlatformExport: Equatable, Sendable {
         }
         e.hasLayout = m.layout.dock?.include == true || m.layout.displays?.include == true
             || m.layout.wallpaper?.include == true
+        if target == .linux, let dock = m.layout.dock, dock.include {
+            e.dockFavorites = DockFavorites.linux(dock: dock.apps, packages: m.packages)
+        }
         if target == .windows, let dock = m.layout.dock, dock.include {
             e.taskbar = TaskbarPins.windows(dock: dock.apps, usesOffice: PackageCatalog.usesMicrosoftOffice(m))
         }
@@ -478,6 +483,15 @@ public struct PlatformExport: Equatable, Sendable {
         #   bash setup.sh --apply
         APPLY=0
         KIT="$(cd "$(dirname "$0")" && pwd)"
+        app_here() { # desktop id
+          local d
+          for d in "$HOME/.local/share/applications" /usr/share/applications /usr/local/share/applications \\
+                   /var/lib/flatpak/exports/share/applications "$HOME/.local/share/flatpak/exports/share/applications" \\
+                   /var/lib/snapd/desktop/applications; do
+            [ -f "$d/$1" ] && return 0
+          done
+          return 1
+        }
         [ "${1:-}" = "--apply" ] && APPLY=1
         failed=()
         # Root rights through sudo. Cairn's app has no terminal to ask in, so it sets
@@ -579,6 +593,7 @@ public struct PlatformExport: Equatable, Sendable {
         \(bashFonts())\
         \(bashStartup())\
         \(bashShares())\
+        \(bashDockFavorites())\
         set_setting() { # schema, key, value, [tolerance for uint32 values], [name to show]
           local now name=${5:-$2}
           if ! now=$(gsettings get "$1" "$2" 2>/dev/null); then echo "  skipped $name (not on this desktop)"; return; fi
@@ -684,6 +699,32 @@ public struct PlatformExport: Equatable, Sendable {
         return ok && address.count <= 512 ? address : nil
     }
 
+    /// The Mac's Dock as GNOME's dock favourites: for each app the first launcher found,
+    /// in the Dock's order. Replaces the current favourites, like the Windows taskbar.
+    func bashDockFavorites() -> String {
+        guard target == .linux, !dockFavorites.isEmpty else { return "" }
+        var s = "DOCK_APPS=(\(dockFavorites.map { sh($0.joined(separator: " ")) }.joined(separator: " ")))\n"
+        s += """
+        if command -v gsettings >/dev/null 2>&1 && gsettings get org.gnome.shell favorite-apps >/dev/null 2>&1; then
+          echo "Dock (1)"
+          pins=() notfound=()
+          for choices in "${DOCK_APPS[@]}"; do
+            hit=""
+            for id in $choices; do if app_here "$id"; then hit=$id; break; fi; done
+            if [ -n "$hit" ]; then pins+=("'$hit'"); else notfound+=("${choices%% *}"); fi
+          done
+          want="[$(IFS=,; echo "${pins[*]}" | sed "s/,/, /g")]"
+          now=$(gsettings get org.gnome.shell favorite-apps)
+          if [ "$now" = "$want" ]; then echo "  dock favourites are already $want"
+          elif [ $APPLY = 1 ]; then echo "  changing dock favourites from $now to $want"; gsettings set org.gnome.shell favorite-apps "$want" || failed+=("dock")
+          else echo "  would change dock favourites from $now to $want"; fi
+          [ ${#notfound[@]} -gt 0 ] && echo "  skipped ${#notfound[@]} Dock app(s) not installed here: ${notfound[*]}"
+        fi
+
+        """
+        return s
+    }
+
     /// Favorite shares as bookmarks in Files' sidebar (connecting asks for the password then).
     func bashShares() -> String {
         guard target == .linux else { return "" }
@@ -735,15 +776,6 @@ public struct PlatformExport: Equatable, Sendable {
             s += "DEFAULT_TYPES=(\(defaultApps.map { sh($0.type) }.joined(separator: " ")))\n"
             s += "DEFAULT_APPS=(\(defaultApps.map { sh($0.app) }.joined(separator: " ")))\n"
             s += """
-            app_here() { # desktop id
-              local d
-              for d in "$HOME/.local/share/applications" /usr/share/applications /usr/local/share/applications \\
-                       /var/lib/flatpak/exports/share/applications "$HOME/.local/share/flatpak/exports/share/applications" \\
-                       /var/lib/snapd/desktop/applications; do
-                [ -f "$d/$1" ] && return 0
-              done
-              return 1
-            }
             echo "Default apps (${#DEFAULT_TYPES[@]})"
             if ! command -v xdg-mime >/dev/null 2>&1; then
               echo "  skipped: xdg-mime isn't on this system"
@@ -1078,7 +1110,7 @@ public struct PlatformExport: Equatable, Sendable {
             left.append("\(Self.oneLine(r.label)): \(r.reason)")
         }
         if settingsLeft > 0 { left.append("\(settingsLeft) macOS setting\(settingsLeft == 1 ? "" : "s") with no \(target.title) equivalent") }
-        if hasLayout { left.append(taskbar.isEmpty ? "The Dock, display arrangement and wallpaper" : "The display arrangement and wallpaper") }
+        if hasLayout { left.append(taskbar.isEmpty && dockFavorites.isEmpty ? "The Dock, display arrangement and wallpaper" : "The display arrangement and wallpaper") }
         if secrets > 0 { left.append("\(secrets) secret\(secrets == 1 ? "" : "s") (Wi-Fi, SSH keys, passwords): they stay encrypted in your backup and are never written to a plain file") }
         if !left.isEmpty {
             s += "## Not carried over\n\n" + left.map { "- \($0)" }.joined(separator: "\n") + "\n"
