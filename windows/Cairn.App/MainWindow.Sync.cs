@@ -429,9 +429,8 @@ public sealed partial class MainWindow
             main = DashboardCard.Tinted("Sync now", SyncGlyph, SyncTint);
             main.Click += async (_, _) => await SyncNow();
         }
-        var open = DashboardCard.Icon("", "Sync settings");
-        open.Click += (_, _) => Select(SyncCategory);
-        syncCard.SetActions(main, open);
+        // No settings button: the Sync tab under Home in the sidebar has them, as on the Mac and Linux.
+        syncCard.SetActions(main);
         syncCard.FooterText.Text = $"Through {FolderLabel}";
     }
 }
