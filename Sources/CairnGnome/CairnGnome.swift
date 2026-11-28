@@ -420,6 +420,13 @@ struct MainView: View {
         return snapshots.filter { $0.info.device == me } + snapshots.filter { $0.info.device != me }
     }
 
+    /// The vault key this computer remembers (GNOME keyring), when there are secrets to restore.
+    nonisolated static func rememberedVaultKey(for secrets: SecretsFile, near manifest: URL, fallback: URL) -> VaultKey? {
+        guard !secrets.secrets.isEmpty,
+              let envelope = try? VaultStore.read(in: VaultStore.folder(near: manifest, fallback: fallback)) else { return nil }
+        return Vault.cachedKey(for: envelope, cache: PlatformVaultKeyCache.make())
+    }
+
     /// Runs the kit for the chosen snapshot: a dry run, or for real with the
     /// password asked by Cairn's own window (sudo -A).
     func runRestore(apply: Bool) {
@@ -441,7 +448,14 @@ struct MainView: View {
                     askpass = h.path
                     helper = h.folder
                 }
-                let result = try LinuxRestoreRun(manifest: manifest).run(apply: apply, askpass: askpass) { line in
+                // Fonts and saved secrets kept beside the backup. Secrets need the vault key
+                // this computer remembers (the app has no unlock window yet); without it they're skipped.
+                let manifestURL = file ?? snapshot!.manifestURL
+                let secrets = VaultStore.secrets(beside: manifestURL)
+                let key = Self.rememberedVaultKey(for: secrets, near: manifestURL, fallback: folder)
+                let result = try LinuxRestoreRun(manifest: manifest, fontsFolder: FontStore.folder(near: manifestURL),
+                                                 secrets: secrets, vaultKey: key)
+                    .run(apply: apply, askpass: askpass) { line in
                     guard line.hasPrefix("  ") else { return }
                     onMainLoop { restore.lastLine = line }
                 }

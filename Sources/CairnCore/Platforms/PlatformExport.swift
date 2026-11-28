@@ -585,7 +585,7 @@ public struct PlatformExport: Equatable, Sendable {
           if [ "$now" = "$3" ]; then echo "  $name is already $3"; return; fi
           case "$3" in
             "'file://"*) # a picture: only if it's on this computer too
-              local pic=${3:8}; pic=${pic%?}; pic=$(printf '%b' "${pic//%/\\x}") # drop 'file:// and the closing quote
+              local pic=${3:8}; pic=${pic%?}; pic=$(printf '%b' "$(printf '%s' "$pic" | sed 's/%/\\\\x/g')") # drop 'file:// and the closing quote
               if [ ! -e "$pic" ]; then echo "  skipped $name (the picture isn't on this computer: $pic)"; return; fi;;
           esac
           if [ -n "${4:-}" ]; then

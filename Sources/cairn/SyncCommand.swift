@@ -448,7 +448,6 @@ struct SyncCommand: ParsableCommand {
             for s in snapshots.list() where !names.contains(s.info.device) { names.append(s.info.device) }
             for d in trust.devices where !names.contains(d.name) { names.append(d.name) }
             guard !names.isEmpty else { print("No Macs yet."); return }
-            let f = RelativeDateTimeFormatter()
             for name in names {
                 let sync = syncing.first { $0.info.name == name }
                 let latest = snapshots.latest(device: name)
@@ -458,7 +457,7 @@ struct SyncCommand: ParsableCommand {
                 }
                 if let i = sync?.info { line += "  macOS \(i.osVersion)" }
                 line += sync.map { $0.config.enabled ? "  sync on" : "  sync off" } ?? "  not syncing"
-                if let last = sync?.info.lastSync { line += ", synced \(f.localizedString(for: last, relativeTo: Date()))" }
+                if let last = sync?.info.lastSync { line += ", synced \(HomeCardText.relative(last))" }
                 if let latest { line += "  · latest backup \(latest.id)" }
                 print(line)
             }
