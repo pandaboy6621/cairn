@@ -545,7 +545,7 @@ public struct PlatformExport: Equatable, Sendable {
           install_with dnf "${DNF[@]}"
         \(notIn("dnf", onlyAPT))\
         else
-          echo "Neither apt-get nor dnf found: install these with your package manager: ${APT[*]}"
+          if [ ${#APT[@]} -gt 0 ]; then echo "Neither apt-get nor dnf found: install these with your package manager: ${APT[*]}"; fi
         fi
 
         newflatpak=0
