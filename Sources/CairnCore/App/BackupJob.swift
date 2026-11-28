@@ -62,17 +62,29 @@ public enum BackupJob {
         if store.config(device: device.name).enabled, mode == .direct || backup.folderIsAvailable() {
             let run = SyncRun(store: store, device: device, identity: try? local.identity(), trusted: local.trust().ids)
             let plan = run.plan(local: report.manifest, secrets: VaultStore.readSecrets(in: folder, device: device.name))
-            waiting = plan.incoming.count
+            // Count what this computer can take, as the app does: on Linux, not a Mac's App Store apps.
+            waiting = applicable(plan.incoming, store: store, device: device)
             do {
                 try run.publish(plan)
                 if !plan.outgoing.isEmpty || !auto {
-                    lines.append("\(stamp)Sync: published \(plan.outgoing.count) change(s)"
-                        + (plan.incoming.isEmpty ? "." : "; \(plan.incoming.count) waiting from your other computers."))
+                    var waitingText = ""
+                    if waiting > 0 {
+                        waitingText = "; \(waiting) waiting from your other computers"
+                            + (waiting < plan.incoming.count ? " (\(plan.incoming.count - waiting) more don't apply here)." : ".")
+                    }
+                    lines.append("\(stamp)Sync: published \(plan.outgoing.count) change(s)" + (waitingText.isEmpty ? "." : waitingText))
                 }
             } catch {
                 problems.append("\(stamp)sync: \(error.localizedDescription)")
             }
         }
         return Result(outcome: result.outcome, lines: lines, problems: problems, syncWaiting: waiting)
+    }
+
+    /// Incoming changes this computer can apply: all on a Mac, `SyncApplicability.forLinux` on Linux.
+    static func applicable(_ incoming: [SyncIncoming], store: SyncStore, device: Device) -> Int {
+        guard device.os == "linux", !incoming.isEmpty else { return incoming.count }
+        let os = Dictionary(store.devices().map { ($0.info.name, $0.info.os) }, uniquingKeysWith: { a, _ in a })
+        return SyncApplicability.forLinux(incoming, device: device, os: { os[$0] }).apply.count
     }
 }
