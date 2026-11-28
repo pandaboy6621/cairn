@@ -57,3 +57,13 @@ import Testing
         #expect(GvfsPath.preferKernelMount("/home/someone/Backups", mounts: Self.mounts) == "/home/someone/Backups")
     }
 }
+
+@Suite struct KernelMountNameTests {
+    @Test func namesFoldersInKernelMounts() {
+        let mounts = "//nas.local/home /mnt/nas-home cifs rw 0 0\n/dev/sda1 / ext4 rw 0 0\n"
+        #expect(BackupFolder.mountedShareName("/mnt/nas-home/Backups/Cairn", mounts: mounts) == "home/Backups/Cairn on nas.local")
+        #expect(BackupFolder.mountedShareName("/mnt/nas-home", mounts: mounts) == "home on nas.local")
+        #expect(BackupFolder.mountedShareName("/mnt/nas-homework", mounts: mounts) == nil)
+        #expect(BackupFolder.mountedShareName("/home/someone", mounts: mounts) == nil)
+    }
+}

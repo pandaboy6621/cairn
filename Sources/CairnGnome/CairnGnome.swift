@@ -347,6 +347,7 @@ struct MainView: View {
                 CategoryPage(checklist: $checklist, apps: apps, category: category, vault: vault,
                              vaultButtons: VaultButtons(open: { onMainLoop { openVault() } },
                                                         lock: { onMainLoop { lockVault() } },
+                                                        remember: { onMainLoop { rememberVaultKey() } },
                                                         change: { onMainLoop { openChangeVaultPassword() } },
                                                         forget: { onMainLoop { forgetVaultKey() } },
                                                         save: { refs in onMainLoop { saveSecrets(refs) } }))
@@ -608,6 +609,7 @@ struct MainView: View {
 struct VaultButtons {
     var open: () -> Void
     var lock: () -> Void
+    var remember: () -> Void
     var change: () -> Void
     var forget: () -> Void
     var save: ([String]) -> Void
@@ -725,6 +727,8 @@ struct CategoryPage: View {
                 MenuButton("Change Password…") { vaultButtons.change() }
                 if vault.isRemembered {
                     MenuButton("Forget on This Computer") { vaultButtons.forget() }
+                } else if vault.key != nil && VaultPage.keyringAvailable {
+                    MenuButton("Remember on This Computer") { vaultButtons.remember() }
                 }
             }
             .valign(.center)

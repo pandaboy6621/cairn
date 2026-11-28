@@ -94,6 +94,19 @@ extension MainView {
         toast.signal()
     }
 
+    /// Keep the unlocked key in the login keyring from now on.
+    func rememberVaultKey() {
+        guard let key = vault.key, let envelope = try? VaultStore.read(in: folder) else { return }
+        do {
+            try Self.vaultCache.save(key, vaultID: envelope.id)
+            vault.isRemembered = true
+            toastText = "This computer will remember the vault password"
+        } catch {
+            toastText = "Couldn't remember the password on this computer: \(error.localizedDescription)"
+        }
+        toast.signal()
+    }
+
     /// Stop remembering the key on this computer, and lock.
     func forgetVaultKey() {
         if let envelope = try? VaultStore.read(in: folder) { Self.vaultCache.remove(vaultID: envelope.id) }
@@ -136,6 +149,9 @@ extension MainView {
                         toast.signal()
                     } else if changing {
                         toastText = "Vault password changed"
+                        toast.signal()
+                    } else if remember {
+                        toastText = "This computer will remember the vault password"
                         toast.signal()
                     }
                     if let refs = vault.pendingCapture {

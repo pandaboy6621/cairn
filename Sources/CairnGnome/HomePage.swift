@@ -415,8 +415,6 @@ struct HomePage: View {
                         } else {
                             primary(s.phase == .syncing ? "Syncing…" : "Sync Now", tint: "purple", insensitive: s.busy) { actions.syncNow() }
                         }
-                        Button(icon: .custom(name: "emblem-system-symbolic")) { actions.openSync() }
-                            .tooltip("Sync settings")
                     },
                     footer: footerButton(s.enabled ? "preferences-other-symbolic" : "folder-remote-symbolic",
                                          s.enabled ? s.presetTitle + " preset" : "Through the backup folder") { actions.openSync() })

@@ -75,7 +75,7 @@ public enum BackupFolder {
     /// from the user database; in a container or under sudo they can differ, so both count.
     public static func displayPath(_ url: URL, environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
         let path = url.path
-        if let network = networkName(path) { return network }
+        if let network = networkName(path) ?? mountedShareName(path, mounts: mountsText()) { return network }
         for home in [NSHomeDirectory(), environment["HOME"] ?? ""] where !home.isEmpty && home != "/" {
             let h = home.hasSuffix("/") ? String(home.dropLast()) : home
             if path.hasPrefix(h + "/") { return "~" + path.dropFirst(h.count) }
@@ -99,5 +99,32 @@ public enum BackupFolder {
         guard let server = fields["server"] ?? fields["host"] else { return nil }
         let inside = ([fields["share"]] + [rest]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "/")
         return inside.isEmpty ? server : "\(inside) on \(server)"
+    }
+
+    static func mountsText() -> String {
+        #if os(Linux)
+        return GvfsPath.procMounts()
+        #else
+        return ""
+        #endif
+    }
+
+    /// A folder inside a kernel SMB mount (`//nas.local/home` on /mnt/nas-home):
+    /// "home/Backups on nas.local". Nil otherwise.
+    static func mountedShareName(_ path: String, mounts: String) -> String? {
+        var best: (point: String, server: String, share: String)?
+        for line in mounts.split(separator: "\n") {
+            let f = line.split(separator: " ")
+            guard f.count >= 3, f[2] == "cifs" || f[2] == "smb3", f[0].hasPrefix("//") else { continue }
+            let point = String(f[1]).replacingOccurrences(of: "\\040", with: " ")
+            guard path == point || path.hasPrefix(point + "/") else { continue }
+            let parts = f[0].dropFirst(2).split(separator: "/", maxSplits: 1).map { String($0).replacingOccurrences(of: "\\040", with: " ") }
+            guard let server = parts.first else { continue }
+            if best == nil || point.count > best!.point.count { best = (point, server, parts.count > 1 ? parts[1] : "") }
+        }
+        guard let b = best else { return nil }
+        let inside = ([b.share] + [String(path.dropFirst(b.point.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))])
+            .filter { !$0.isEmpty }.joined(separator: "/")
+        return inside.isEmpty ? b.server : "\(inside) on \(b.server)"
     }
 }

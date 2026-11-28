@@ -49,4 +49,12 @@ public enum GvfsPath {
         }
         return path
     }
+
+    /// /proc/mounts' text. Read with FileHandle: procfs files report size 0, which
+    /// String(contentsOfFile:) can take at its word and return nothing.
+    public static func procMounts() -> String {
+        guard let h = FileHandle(forReadingAtPath: "/proc/mounts") else { return "" }
+        defer { try? h.close() }
+        return String(decoding: (try? h.readToEnd()) ?? Data(), as: UTF8.self)
+    }
 }
