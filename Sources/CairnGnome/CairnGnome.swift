@@ -101,6 +101,7 @@ struct MainView: View {
     @State var backUpToFolder: Signal = .init()
     @State var chooseBackupFile: Signal = .init()
     @State var update = UpdateState()
+    @State var vault = VaultState()
     @State var autoBackupOn = SystemdAutoBackup().status != nil
 
     var destinations: [Destination] {
@@ -136,6 +137,11 @@ struct MainView: View {
                          body: "Cairn will make the \(restore.report?.changeCount ?? 0) changes in the preview: add software sources, install apps and change settings. It asks for your password first. A file it replaces is kept with .before-cairn added to its name.")
             .response("Cancel", role: .close) { }
             .response("Apply", appearance: .suggested, role: .default) { onMainLoop { runRestore(apply: true) } }
+        }
+        .dialog(visible: Binding { vault.step != nil } set: { if !$0 { onMainLoop { closeVault() } } },
+                title: vault.title, width: 520, height: 480) {
+            VaultPage(state: $vault, folder: folder, actions: vaultActions)
+                .topToolbar { HeaderBar.empty() }
         }
         .dialog(visible: $showSync, title: "Sync", width: 760, height: 820) {
             SyncPage(state: sync, actions: syncActions)
@@ -199,6 +205,7 @@ struct MainView: View {
             folder = url
             AppFolder.backupFolder = url
             loadSnapshots()
+            if let device = checklist?.source.device.name { refreshVault(device: device) }
         }
         .onAppear {
             Style.addIconSearchPath()
@@ -208,6 +215,9 @@ struct MainView: View {
                 case "restore": showRestore = true
                 case "restore-preview": homeActions.previewLatest(); onMainLoop { openRestore() }
                 case "sync": showSync = true
+                case "vault": selection = .category(.sensitive); openVault()
+                // A made-up key, to see the screen without creating a vault.
+                case "vault-recovery": selection = .category(.sensitive); vault.step = .recovery("ABCD-EFGH-JKLM-NPQR-STUV-WXYZ-2345-6789")
                 case "home": selection = .home
                 default: if let c = ChecklistCategory(rawValue: page) { selection = .category(c) }
                 }
@@ -335,7 +345,11 @@ struct MainView: View {
             ForEach(destinations.compactMap { d -> ChecklistCategory? in
                 if case .category(let c) = d { return c } else { return nil }
             }, id: \.self) { category in
-                CategoryPage(checklist: $checklist, apps: apps, category: category)
+                CategoryPage(checklist: $checklist, apps: apps, category: category, vault: vault,
+                             vaultButtons: VaultButtons(open: { onMainLoop { openVault() } },
+                                                        change: { onMainLoop { openChangeVaultPassword() } },
+                                                        forget: { onMainLoop { forgetVaultKey() } },
+                                                        save: { refs in onMainLoop { saveSecrets(refs) } }))
                     .visible(selection == .category(category))
             }
         }
@@ -390,6 +404,7 @@ struct MainView: View {
             let entries = found
             onMainLoop {
                 checklist = result
+                refreshVault(device: result.source.device.name)
                 apps = entries
                 warnings = report.warnings
                 scannedAt = Date()
@@ -403,10 +418,10 @@ struct MainView: View {
         guard let list = checklist, !saving else { return }
         saving = true
         let folder = target ?? folder
+        let excluded = VaultText.excluded(list, captured: vault.captured)
         Task.detached {
             let message: String
             do {
-                let excluded = list.items.filter { !$0.isChecked }.map(\.id).sorted()
                 let result = try BackupRun(folder: folder).run(list.exportManifest(), excluded: excluded, trigger: .manual)
                 message = BackupMessages.describe(result.outcome, folder: folder)
             } catch {
@@ -580,10 +595,20 @@ struct MainView: View {
 /// One checklist category: a switch for the whole category, then each group
 /// (Flatpak apps, Snaps, ...) as its own list with a switch per item.
 /// (Not expander rows: adwaita-swift drops the switches' handlers inside them.)
+/// What the Sensitive page's vault buttons do.
+struct VaultButtons {
+    var open: () -> Void
+    var change: () -> Void
+    var forget: () -> Void
+    var save: ([String]) -> Void
+}
+
 struct CategoryPage: View {
     @Binding var checklist: Checklist?
     var apps: [String: DesktopEntry]
     var category: ChecklistCategory
+    var vault: VaultState
+    var vaultButtons: VaultButtons
 
     var view: Body {
         if let list = checklist {
@@ -595,6 +620,9 @@ struct CategoryPage: View {
                         VStack(spacing: 24) {
                             PageHeader(title: Style.title(category), blurb: Style.blurb(category),
                                        icon: Style.icon(category), tint: Style.tint(category))
+                            if category == .sensitive {
+                                if list.isLocked(.sensitive) { lockedNotice } else { secretsBar(list) }
+                            }
                             Form {
                                 SwitchRow("Include all", isOn: Binding {
                                     checklist?.state(of: category) == .on
@@ -603,6 +631,7 @@ struct CategoryPage: View {
                                 })
                                 .subtitle("\(count.checked) of \(count.total) selected")
                             }
+                            .insensitive(list.isLocked(category))
                             ForEach(list.groups(in: category).map(\.name), id: \.self) { group in
                                 groupSection(list, group: group)
                             }
@@ -625,6 +654,72 @@ struct CategoryPage: View {
                 }
             }
         }
+        .insensitive(list.isLocked(category))
+    }
+
+    /// Sensitive items are locked until the backup folder has a vault.
+    var lockedNotice: AnyView {
+        HStack(spacing: 14) {
+            Symbol(icon: .custom(name: "system-lock-screen-symbolic"))
+                .pixelSize(20)
+                .style("tile")
+                .style("tile-lg")
+                .style("tint-orange")
+                .valign(.start)
+            VStack(spacing: 8) {
+                Text("Sensitive items are encrypted")
+                    .heading()
+                    .halign(.start)
+                Text(VaultText.lockedNotice(hasVault: vault.exists))
+                    .wrap()
+                    .dimLabel()
+                    .halign(.start)
+                Button(vault.exists ? "Unlock…" : "Set Password…") { vaultButtons.open() }
+                    .suggested()
+                    .halign(.start)
+            }
+            .hexpand()
+        }
+        .padding(16)
+        .card()
+    }
+
+    /// How many secrets are saved, and the button that saves the checked ones.
+    func secretsBar(_ list: Checklist) -> AnyView {
+        let items = list.items(in: .sensitive)
+        let saved = items.filter { vault.captured.contains(Checklist.ref(sensitiveID: $0.id)) }.count
+        let toSave = VaultText.refsToSave(list, captured: vault.captured)
+        return HStack(spacing: 12) {
+            Symbol(icon: .custom(name: vault.key == nil ? "system-lock-screen-symbolic" : "changes-allow-symbolic"))
+                .pixelSize(16)
+                .valign(.center)
+            VStack(spacing: 2) {
+                Text(VaultText.savedCount(saved: saved, total: items.count))
+                    .heading()
+                    .halign(.start)
+                Text("Check what you want backed up, then save it. Each secret is encrypted with your vault password.")
+                    .wrap()
+                    .caption()
+                    .dimLabel()
+                    .halign(.start)
+            }
+            .hexpand()
+            Spinner()
+                .visible(vault.capturing)
+            Menu(icon: .default(icon: .openMenu)) {
+                MenuButton("Change Password…") { vaultButtons.change() }
+                if vault.isRemembered {
+                    MenuButton("Forget on This Computer") { vaultButtons.forget() }
+                }
+            }
+            .valign(.center)
+            Button(VaultText.saveButton(toSave.count)) { vaultButtons.save(toSave) }
+                .suggested()
+                .valign(.center)
+                .insensitive(toSave.isEmpty || vault.capturing)
+        }
+        .padding(14)
+        .card()
     }
 
     func itemRow(_ item: ChecklistItem) -> AnyView {
@@ -634,7 +729,8 @@ struct CategoryPage: View {
         } set: { on in
             checklist?.setChecked(item.id, on)
         })
-        .subtitle(label.subtitle)
+        .subtitle(category == .sensitive && vault.captured.contains(Checklist.ref(sensitiveID: item.id))
+                  ? "Saved, encrypted" : label.subtitle)
         .inspect { storage, _ in
             Style.setRowIcon(storage, name: label.icon, appIcon: label.isAppIcon, tint: Style.tint(category))
         }

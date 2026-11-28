@@ -220,3 +220,12 @@ enum Style {
     .small-link { padding: 2px 8px; min-height: 0; font-size: 0.85em; }
     """
 }
+
+
+extension AnyView {
+    /// A libadwaita card, with the padding inside it: GTK margins sit outside the
+    /// widget, so a padded view is wrapped in a box that carries the card style.
+    func card() -> AnyView {
+        VStack { self }.style("card")
+    }
+}

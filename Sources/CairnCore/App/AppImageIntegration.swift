@@ -34,7 +34,11 @@ public enum AppImageIntegration {
         let icons = home.appendingPathComponent(".local/share/icons/hicolor/scalable/apps")
         let launcher = apps.appendingPathComponent("\(desktopID).desktop")
         let icon = icons.appendingPathComponent("\(desktopID).svg")
-        if (try? String(contentsOf: launcher, encoding: .utf8)) == entry, fm.fileExists(atPath: icon.path) { return false }
+        // The one-colour icon GNOME shows on notifications (AppImages from 0.3.2 on carry it).
+        let symbolicSource = dir.appendingPathComponent("\(desktopID)-symbolic.svg")
+        let symbolic = home.appendingPathComponent(".local/share/icons/hicolor/symbolic/apps/\(desktopID)-symbolic.svg")
+        let needsSymbolic = fm.fileExists(atPath: symbolicSource.path) && !fm.fileExists(atPath: symbolic.path)
+        if (try? String(contentsOf: launcher, encoding: .utf8)) == entry, fm.fileExists(atPath: icon.path), !needsSymbolic { return false }
         do {
             try fm.createDirectory(at: apps, withIntermediateDirectories: true)
             try fm.createDirectory(at: icons, withIntermediateDirectories: true)
@@ -42,6 +46,11 @@ public enum AppImageIntegration {
             let svg = dir.appendingPathComponent("\(desktopID).svg")
             if fm.fileExists(atPath: icon.path) { try fm.removeItem(at: icon) }
             try fm.copyItem(at: svg, to: icon)
+            if fm.fileExists(atPath: symbolicSource.path) {
+                try fm.createDirectory(at: symbolic.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if fm.fileExists(atPath: symbolic.path) { try fm.removeItem(at: symbolic) }
+                try fm.copyItem(at: symbolicSource, to: symbolic)
+            }
             return true
         } catch {
             return false
