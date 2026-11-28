@@ -8,6 +8,8 @@ import Foundation
 /// A missing folder is never created (except Cairn's own default), so an
 /// unmounted share can't turn into a stray local folder under /Volumes.
 public struct BackupRun: Sendable {
+    /// Keeps two writers on this computer from saving at the same moment.
+    public var lock: URL = CairnLock.defaultURL
     public var folder: URL
     public var queue: URL
     public var isDefaultFolder: Bool
@@ -74,6 +76,12 @@ public struct BackupRun: Sendable {
     /// Saves `manifest` (already selected) as a snapshot, flushing the queue first.
     public func run(_ manifest: Manifest, excluded: [String], trigger: SnapshotInfo.Trigger,
                     at date: Date = Date(), force: Bool = false) throws -> Result {
+        // One writer at a time on this computer (an automatic backup and a manual one, or a sync).
+        try CairnLock.with(lock) { try runLocked(manifest, excluded: excluded, trigger: trigger, at: date, force: force) }
+    }
+
+    func runLocked(_ manifest: Manifest, excluded: [String], trigger: SnapshotInfo.Trigger,
+                   at date: Date, force: Bool) throws -> Result {
         guard folderIsAvailable() else {
             switch try queueStore.save(manifest, excluded: excluded, trigger: trigger, at: date, force: force) {
             case .saved(let s): return Result(outcome: .queued(s))

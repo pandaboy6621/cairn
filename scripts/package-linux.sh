@@ -120,6 +120,10 @@ if [ "$what" = appimage ] || [ "$what" = all ]; then
     cat > "$appdir/AppRun" <<'APPRUN'
 #!/bin/sh
 here="$(dirname "$(readlink -f "$0")")"
+# Started through a link named cairn (Cairn makes ~/.local/bin/cairn): the command-line tool.
+case "$(basename "${ARGV0:-$0}")" in
+  cairn) exec "$here/usr/bin/cairn" "$@" ;;
+esac
 exec "$here/usr/bin/cairn-gnome" "$@"
 APPRUN
     chmod 755 "$appdir/AppRun"

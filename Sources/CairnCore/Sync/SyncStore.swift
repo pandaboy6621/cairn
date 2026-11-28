@@ -213,6 +213,8 @@ public struct SyncRun {
     public var identity: SyncIdentity?
     /// Only these Macs' changes are used (nil: every Mac in the folder, for tests).
     public var trusted: Set<DeviceID>?
+    /// Keeps a backup and a sync on this computer from writing at the same moment.
+    public var lock: URL = CairnLock.defaultURL
 
     public init(store: SyncStore, device: Device, identity: SyncIdentity? = nil, trusted: Set<DeviceID>? = nil) {
         var store = store
@@ -234,19 +236,23 @@ public struct SyncRun {
     /// Publishes this Mac's changes and saves what it now knows. Writes only
     /// this Mac's files in the backup folder; never touches the Mac itself.
     public func publish(_ plan: SyncPlan, now: Date = Date()) throws {
-        _ = try store.ensureGroup(now: now)
-        try store.publish(plan.outgoing, device: me)
-        try store.saveBase(plan.base, device: me)
-        try store.saveInfo(SyncDeviceInfo(name: device.name, os: device.os, osVersion: device.osVersion, lastSync: now,
-                                          deviceID: identity?.deviceID, publicKey: identity?.publicKey), device: me)
+        try CairnLock.with(lock) {
+            _ = try store.ensureGroup(now: now)
+            try store.publish(plan.outgoing, device: me)
+            try store.saveBase(plan.base, device: me)
+            try store.saveInfo(SyncDeviceInfo(name: device.name, os: device.os, osVersion: device.osVersion, lastSync: now,
+                                              deviceID: identity?.deviceID, publicKey: identity?.publicKey), device: me)
+        }
     }
 
     /// Records which incoming changes landed after a restore applied them.
     public func taken(_ incoming: [SyncIncoming], after manifest: Manifest, secrets: SecretsFile, now: Date = Date()) throws {
-        let (base, outgoing) = SyncEngine.taken(incoming, after: SyncItems.from(manifest, secrets: secrets),
-                                                base: store.base(device: me), device: me, now: now)
-        try store.publish(outgoing, device: me)
-        try store.saveBase(base, device: me)
+        try CairnLock.with(lock) {
+            let (base, outgoing) = SyncEngine.taken(incoming, after: SyncItems.from(manifest, secrets: secrets),
+                                                    base: store.base(device: me), device: me, now: now)
+            try store.publish(outgoing, device: me)
+            try store.saveBase(base, device: me)
+        }
     }
 }
 

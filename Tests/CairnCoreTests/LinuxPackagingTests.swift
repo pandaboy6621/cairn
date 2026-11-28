@@ -171,3 +171,40 @@ import Testing
         #expect(cmd[4] == "42" && cmd[5] == "/home/someone/Apps/Cairn \"x\".AppImage") // passed as arguments, never in the script
     }
 }
+
+/// The AppImage's `cairn` command link, and one writer at a time.
+@Suite struct CommandLinkAndLockTests {
+    @Test func cairnCommandLinksToTheAppImage() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let link = home.appendingPathComponent(".local/bin/cairn").path
+        #expect(AppImageIntegration.linkCommand(appImage: "/home/someone/Applications/Cairn.AppImage", home: home))
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link) == "/home/someone/Applications/Cairn.AppImage")
+        #expect(!AppImageIntegration.linkCommand(appImage: "/home/someone/Applications/Cairn.AppImage", home: home))
+        // Moved AppImage: re-pointed.
+        #expect(AppImageIntegration.linkCommand(appImage: "/home/someone/Apps/Cairn.AppImage", home: home))
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link) == "/home/someone/Apps/Cairn.AppImage")
+        // The user's own build there is never replaced.
+        try FileManager.default.removeItem(atPath: link)
+        try "#!/bin/sh\n".write(toFile: link, atomically: true, encoding: .utf8)
+        #expect(!AppImageIntegration.linkCommand(appImage: "/home/someone/Apps/Cairn.AppImage", home: home))
+        #expect(try String(contentsOfFile: link, encoding: .utf8) == "#!/bin/sh\n")
+    }
+
+    @Test func aSecondWriterWaitsForTheFirst() throws {
+        let lock = FileManager.default.temporaryDirectory.appendingPathComponent("cairn-lock-\(UUID().uuidString)/cairn.lock")
+        defer { try? FileManager.default.removeItem(at: lock.deletingLastPathComponent()) }
+        let holding = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        let done = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            try? CairnLock.with(lock) { holding.signal(); release.wait() }
+            done.signal()
+        }
+        holding.wait()
+        #expect(throws: CairnLock.Busy.self) { try CairnLock.with(lock, timeout: 0.3) { } }
+        release.signal()
+        done.wait()
+        #expect(try CairnLock.with(lock, timeout: 1) { 42 } == 42)
+    }
+}
+

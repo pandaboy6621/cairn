@@ -27,6 +27,7 @@ public enum AppImageIntegration {
                                          home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
         guard let image = environment["APPIMAGE"], let appDir = environment["APPDIR"], image.hasPrefix("/") else { return false }
         let fm = FileManager.default
+        linkCommand(appImage: image, home: home)
         let dir = URL(fileURLWithPath: appDir)
         guard let template = try? String(contentsOf: dir.appendingPathComponent("\(desktopID).desktop"), encoding: .utf8) else { return false }
         let entry = desktopEntry(template: template, appImage: image)
@@ -51,6 +52,30 @@ public enum AppImageIntegration {
                 if fm.fileExists(atPath: symbolic.path) { try fm.removeItem(at: symbolic) }
                 try fm.copyItem(at: symbolicSource, to: symbolic)
             }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// `~/.local/bin/cairn` as a link to the AppImage, which runs the command-line tool
+    /// when started under that name. Made or re-pointed when it's missing or links to
+    /// another AppImage; a real file there (the user's own build) is left alone.
+    @discardableResult
+    public static func linkCommand(appImage: String, home: URL) -> Bool {
+        let fm = FileManager.default
+        let bin = home.appendingPathComponent(".local/bin")
+        let link = bin.appendingPathComponent("cairn")
+        if let target = try? fm.destinationOfSymbolicLink(atPath: link.path) {
+            if target == appImage { return false }
+            guard target.hasSuffix(".AppImage") || !fm.fileExists(atPath: target) else { return false }
+            try? fm.removeItem(at: link)
+        } else if fm.fileExists(atPath: link.path) {
+            return false
+        }
+        do {
+            try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+            try fm.createSymbolicLink(atPath: link.path, withDestinationPath: appImage)
             return true
         } catch {
             return false
