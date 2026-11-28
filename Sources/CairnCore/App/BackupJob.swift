@@ -14,6 +14,22 @@ public enum BackupJob {
         public var syncWaiting: Int
     }
 
+    /// On Linux, after an automatic run: a notification when a snapshot was saved
+    /// or queued, and when changes from other computers are waiting.
+    public static func notify(_ result: Result, folder: URL, using runner: CommandRunner = ProcessRunner(policy: .notifications)) {
+        #if !os(macOS)
+        DesktopNotification.backup(result.outcome, folder: folder)?.send(using: runner)
+        DesktopNotification.syncWaiting(result.syncWaiting)?.send(using: runner)
+        #endif
+    }
+
+    /// On Linux, when an automatic run fails.
+    public static func notifyFailure(_ error: Error, using runner: CommandRunner = ProcessRunner(policy: .notifications)) {
+        #if !os(macOS)
+        DesktopNotification.backupFailed(error.localizedDescription).send(using: runner)
+        #endif
+    }
+
     public static func run(folder: URL, auto: Bool, force: Bool = false, now: Date = Date()) throws -> Result {
         let backup = BackupRun(folder: folder)
         let report = SetupScanner().scan()

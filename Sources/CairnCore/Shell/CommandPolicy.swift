@@ -158,6 +158,16 @@ public struct CommandPolicy: Sendable {
         return false
     }
 
+    /// Only Cairn's own desktop notifications (DesktopNotification): one exact
+    /// gdbus call to org.gtk.Notifications under Cairn's app id.
+    public static let notifications = CommandPolicy { command in
+        let a = command.arguments
+        return command.program == "gdbus" && a.count == 11
+            && Array(a[0...8]) == ["call", "--session", "--dest", "org.gtk.Notifications", "--object-path", "/org/gtk/Notifications",
+                                   "--method", "org.gtk.Notifications.AddNotification", DesktopNotification.appID]
+            && ["backup", "sync", "update"].contains(a[9])
+    }
+
     /// Everything `readOnly` allows, plus `systemctl --user` on Cairn's own
     /// auto-backup units (and no others): reload, enable/disable, start/stop.
     public static let systemdUser = CommandPolicy { command in

@@ -233,9 +233,16 @@ struct Backup: ParsableCommand {
 
     func run() throws {
         let folder = to.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) } ?? appBackupFolder()
-        let result = try BackupJob.run(folder: folder, auto: auto, force: force)
+        let result: BackupJob.Result
+        do {
+            result = try BackupJob.run(folder: folder, auto: auto, force: force)
+        } catch {
+            if auto { BackupJob.notifyFailure(error) }
+            throw error
+        }
         for line in result.lines { print(line) }
         for problem in result.problems { stderr(problem) }
+        if auto { BackupJob.notify(result, folder: folder) }
     }
 }
 
