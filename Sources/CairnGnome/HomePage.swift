@@ -19,6 +19,8 @@ struct HomeData {
     var warnings: [String]
     /// The window is wide enough for the three cards side by side.
     var threeAcross: Bool
+    /// Automatic backups (systemd timer) are on.
+    var autoBackup: Bool
 }
 
 /// A backup compared with this computer, from the Restore card.
@@ -310,7 +312,7 @@ struct HomePage: View {
                     ring: ring(data.scanning ? nil : fraction, tint: "teal",
                                icon: last == nil ? "drive-harddisk-symbolic" : "emblem-ok-symbolic"),
                     status: HomeCardText.backupStatus(checked: list.checkedCount, total: list.items.count, scanning: data.scanning),
-                    detail: HomeCardText.backupDetail(lastBackup: last?.info.created),
+                    detail: HomeCardText.backupDetail(lastBackup: last?.info.created, automatic: data.autoBackup),
                     buttons: HStack(spacing: 8) {
                         primary(data.saving ? "Saving…" : "Back Up Now", tint: "teal",
                                 insensitive: data.saving || data.scanning || list.checkedCount == 0) { actions.backUp() }
