@@ -46,7 +46,11 @@ import Testing
 
     @Test func readerDispatchesByRef() throws {
         let runner = FixtureRunner(policy: .secretReads)
+        #if os(macOS)
         runner.stub(WiFiPasswords.command(ssid: "Example Home"), stdout: "fake-wifi\n")
+        #else
+        runner.stub(LinuxWiFiPasswords.command(name: "Example Home"), stdout: "fake-wifi\n")
+        #endif
         runner.stub(SharePasswords.command(ref: "vault://share/smb/alex@nas.example")!, stdout: "fake-share\n")
         let reader = SecretReader(runner: runner, home: Fixtures.home)
         #expect(try reader.read("vault://wifi/Example Home") == Data("fake-wifi".utf8))

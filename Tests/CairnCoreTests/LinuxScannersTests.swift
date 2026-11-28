@@ -209,7 +209,8 @@ import Testing
                 r.stub(Command("gsettings", ["get", m.schema, m.gsettingsKey]), stdout: "", stderr: "No such schema", exitCode: 1)
             }
         }
-        let settings = try GnomeSettingsScanner().scan(using: r).settings
+        // A made-up, empty home folder: no login items or default apps from this computer.
+        let settings = try GnomeSettingsScanner(home: "/nonexistent/cairn-test-home").scan(using: r).settings
         let byKey = Dictionary(uniqueKeysWithValues: settings.map { ($0.key, $0) })
         #expect(byKey["appearance.style"]?.value == .string("Dark"))
         #expect(byKey["dock.autohide"]?.value == .bool(true))

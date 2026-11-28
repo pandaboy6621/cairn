@@ -181,14 +181,19 @@ extension MainView {
             do {
                 let c = try Self.syncContext(folder: folder)!
                 let os = Dictionary(c.store.devices().map { ($0.info.name, $0.info.os) }, uniquingKeysWith: { a, _ in a })
-                let manifest = SyncApplicability.manifest(for: incoming, device: c.device, os: { os[$0] }, now: Date())
+                let (manifest, secrets) = SyncApplicability.restore(for: incoming, device: c.device, os: { os[$0] }, now: Date())
+                var key: VaultKey?
+                if !secrets.secrets.isEmpty, let envelope = try? VaultStore.read(in: folder) {
+                    key = Vault.cachedKey(for: envelope, cache: PlatformVaultKeyCache.make())
+                }
                 var askpass: String?
                 if apply {
                     let h = try Askpass.helper()
                     askpass = h.path
                     helper = h.folder
                 }
-                let result = try LinuxRestoreRun(manifest: manifest).run(apply: apply, askpass: askpass) { line in
+                let result = try LinuxRestoreRun(manifest: manifest, secrets: secrets, vaultKey: key)
+                    .run(apply: apply, askpass: askpass) { line in
                     guard line.hasPrefix("  ") else { return }
                     onMainLoop { sync.lastLine = line }
                 }
