@@ -30,8 +30,9 @@ public enum HomeCardText {
         scanning ? "Scanning…" : "\(checked) of \(total) items selected"
     }
 
-    public static func backupDetail(lastBackup: Date?, now: Date = Date()) -> String {
-        lastBackup.map { "Last backup " + relative($0, now: now) } ?? "No backups yet. Saves a manifest file you can restore from."
+    public static func backupDetail(lastBackup: Date?, automatic: Bool = false, now: Date = Date()) -> String {
+        let last = lastBackup.map { "Last backup " + relative($0, now: now) } ?? "No backups yet. Saves a manifest file you can restore from."
+        return automatic ? last + (lastBackup == nil ? " " : ". ") + "Backs up automatically." : last
     }
 
     // MARK: Restore

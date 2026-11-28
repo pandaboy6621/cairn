@@ -7,8 +7,8 @@ private let commands: [ParsableCommand.Type] = [Scan.self, Diff.self, Backup.sel
                                                 Dock.self, Displays.self, VaultCommand.self, SyncCommand.self, Export.self,
                                                 UpdateCommand.self]
 #else
-// Linux: backing up, restoring (through the setup kit), the vault, folder sync and exporting. The Mac layout commands are macOS-only.
-private let commands: [ParsableCommand.Type] = [Scan.self, Diff.self, Backup.self, Snapshots.self, LinuxRestore.self, VaultCommand.self, SyncCommand.self, Export.self]
+// Linux: backing up (also automatically), restoring (through the setup kit), the vault, folder sync and exporting. The Mac layout commands are macOS-only.
+private let commands: [ParsableCommand.Type] = [Scan.self, Diff.self, Backup.self, Snapshots.self, LinuxAutoBackup.self, LinuxRestore.self, VaultCommand.self, SyncCommand.self, Export.self]
 #endif
 
 @main
@@ -233,43 +233,9 @@ struct Backup: ParsableCommand {
 
     func run() throws {
         let folder = to.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) } ?? appBackupFolder()
-        let backup = BackupRun(folder: folder)
-        let report = SetupScanner().scan()
-        let previous = backup.previousExclusions(device: report.manifest.device.name)
-        let captured = Set(VaultStore.readSecrets(in: folder, device: report.manifest.device.name).secrets.keys)
-        let (manifest, excluded) = BackupRun.select(report.manifest, excluding: previous,
-                                                    hasVault: VaultStore.exists(in: folder), captured: captured)
-        let result = try backup.run(manifest, excluded: excluded, trigger: auto ? .auto : .manual, force: force)
-
-        let stamp = auto ? "[\(ISO8601DateFormatter().string(from: Date()))] " : ""
-        for s in result.flushed { print("\(stamp)Copied queued snapshot \(s.id) to \(BackupFolder.displayPath(folder))") }
-        switch result.outcome {
-        case .saved(let s):
-            print("\(stamp)Saved snapshot \(s.id) (\(s.info.summary)) in \(BackupFolder.displayPath(s.url))")
-        case .queued(let s):
-            print("\(stamp)\(BackupFolder.displayPath(folder)) is offline; queued snapshot \(s.id) until it's back.")
-        case .unchanged(let s):
-            if !auto { print("No changes since snapshot \(s.id).") }
-        }
-        if !auto { for w in report.warnings { stderr("warning: \(w)") } }
-
-        // With sync on, share this Mac's changes too (writes only this Mac's
-        // sync files; changes from other Macs wait for `cairn sync now --apply`).
-        let local = SyncLocal()
-        let mode = local.mode()
-        let store = SyncStore(root: local.syncRoot(mode: mode, backupFolder: folder), me: try? local.identity().deviceID)
-        let device = report.manifest.device
-        if store.config(device: device.name).enabled, mode == .direct || backup.folderIsAvailable() {
-            let run = SyncRun(store: store, device: device, identity: try? local.identity(), trusted: local.trust().ids)
-            let plan = run.plan(local: report.manifest, secrets: VaultStore.readSecrets(in: folder, device: device.name))
-            do {
-                try run.publish(plan)
-                if !plan.outgoing.isEmpty || !auto { print("\(stamp)Sync: published \(plan.outgoing.count) change(s)"
-                    + (plan.incoming.isEmpty ? "." : "; \(plan.incoming.count) waiting from your other Macs.")) }
-            } catch {
-                stderr("\(stamp)sync: \(error.localizedDescription)")
-            }
-        }
+        let result = try BackupJob.run(folder: folder, auto: auto, force: force)
+        for line in result.lines { print(line) }
+        for problem in result.problems { stderr(problem) }
     }
 }
 
@@ -387,6 +353,53 @@ struct AutoBackup: ParsableCommand {
             let folder = to.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) } ?? appBackupFolder()
             try agent.install(cairn: cairn, folder: folder, everyMinutes: every)
             print("Auto-backup is on: every \(every) minutes into \(BackupFolder.displayPath(folder)).")
+        }
+    }
+}
+#endif
+
+#if !os(macOS)
+struct LinuxAutoBackup: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "auto-backup",
+        abstract: "Turn automatic backups on or off, or show their status.",
+        discussion: """
+            `on` adds systemd user units in ~/.config/systemd/user (no password) that
+            run `cairn backup --auto` daily, a few minutes after login, and 10 minutes
+            after a change to settings, installed packages, software sources or the
+            config files Cairn backs up. A snapshot is saved only if something changed.
+            Log: ~/.local/state/cairn/auto-backup.log
+            """,
+        aliases: ["autobackup"]
+    )
+
+    enum Action: String, ExpressibleByArgument, CaseIterable { case on, off, status }
+
+    @Argument(help: "on, off, or status.")
+    var action: Action = .status
+
+    @Option(name: .long, help: "With on: the backup folder. Default: the one set in the app, whenever it runs.")
+    var to: String?
+
+    func run() throws {
+        let units = SystemdAutoBackup()
+        switch action {
+        case .status:
+            guard let s = units.status else { print("Auto-backup is off."); return }
+            let folder = s.folder.map { BackupFolder.displayPath(URL(fileURLWithPath: $0)) } ?? "the app's backup folder"
+            print("Auto-backup is on: daily, after login and after changes, into \(folder).")
+            if let last = units.lastLogLine() { print("Last: \(last)") }
+            print("Log: \(BackupFolder.displayPath(units.logURL))")
+        case .off:
+            try units.remove()
+            print("Auto-backup is off.")
+        case .on:
+            guard let cairn = Bundle.main.executableURL?.resolvingSymlinksInPath().path else {
+                throw ValidationError("Can't find this cairn binary.")
+            }
+            let folder = to.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true).path }
+            try units.install(command: [cairn, "backup", "--auto"] + (folder.map { ["--to", $0] } ?? []))
+            print("Auto-backup is on: daily, after login and after changes.")
         }
     }
 }
