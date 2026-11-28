@@ -75,10 +75,29 @@ public enum BackupFolder {
     /// from the user database; in a container or under sudo they can differ, so both count.
     public static func displayPath(_ url: URL, environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
         let path = url.path
+        if let network = networkName(path) { return network }
         for home in [NSHomeDirectory(), environment["HOME"] ?? ""] where !home.isEmpty && home != "/" {
             let h = home.hasSuffix("/") ? String(home.dropLast()) : home
             if path.hasPrefix(h + "/") { return "~" + path.dropFirst(h.count) }
         }
         return path
+    }
+
+    /// A folder on a share GNOME mounted (`/run/user/1000/gvfs/smb-share:server=nas.local,share=home/Backups`)
+    /// in words: "home/Backups on nas.local". Nil for an ordinary folder.
+    static func networkName(_ path: String) -> String? {
+        guard let r = path.range(of: "/gvfs/") else { return nil }
+        let after = path[r.upperBound...]
+        let mount = after.split(separator: "/", maxSplits: 1).first.map(String.init) ?? ""
+        let rest = after.split(separator: "/", maxSplits: 1).dropFirst().first.map(String.init)
+        guard let colon = mount.firstIndex(of: ":") else { return nil }
+        var fields: [String: String] = [:]
+        for part in mount[mount.index(after: colon)...].split(separator: ",") {
+            let kv = part.split(separator: "=", maxSplits: 1).map(String.init)
+            if kv.count == 2 { fields[kv[0]] = kv[1].removingPercentEncoding ?? kv[1] }
+        }
+        guard let server = fields["server"] ?? fields["host"] else { return nil }
+        let inside = ([fields["share"]] + [rest]).compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "/")
+        return inside.isEmpty ? server : "\(inside) on \(server)"
     }
 }

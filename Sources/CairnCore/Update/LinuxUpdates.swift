@@ -43,6 +43,7 @@ public enum LinuxUpdates {
 
     public static func recordCheck(in defaults: UserDefaults?, at date: Date = Date()) {
         defaults?.set(date, forKey: lastCheckKey)
+        defaults?.synchronize() // see AppFolder.set
     }
 
     /// The newer release for `platform`, or nil when `current` is up to date.
@@ -61,6 +62,7 @@ public enum LinuxUpdates {
 
     public static func recordNotified(_ update: Updates.Update, defaults: UserDefaults?) {
         defaults?.set(update.version.text, forKey: notifiedKey)
+        defaults?.synchronize()
     }
 
     /// The banner's words.
