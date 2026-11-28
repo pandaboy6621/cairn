@@ -52,6 +52,17 @@ public enum LinuxUpdates {
         return Updates.available(in: release, current: current, platform: platform)
     }
 
+    public static let notifiedKey = "notifiedUpdateVersion"
+
+    /// Notify about each new version once, not on every launch.
+    public static func shouldNotify(_ update: Updates.Update, defaults: UserDefaults?) -> Bool {
+        defaults?.string(forKey: notifiedKey) != update.version.text
+    }
+
+    public static func recordNotified(_ update: Updates.Update, defaults: UserDefaults?) {
+        defaults?.set(update.version.text, forKey: notifiedKey)
+    }
+
     /// The banner's words.
     public static func availableText(_ update: Updates.Update) -> String { "Cairn \(update.version) is available" }
 

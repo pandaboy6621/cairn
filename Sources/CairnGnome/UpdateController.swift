@@ -82,6 +82,11 @@ extension MainView {
             do {
                 let found = try await LinuxUpdates.check(platform: platform, fetch: fetch)
                 LinuxUpdates.recordCheck(in: AppFolder.defaults)
+                // A notification too, for the quiet launch check: once per version.
+                if quietly, let found, LinuxUpdates.shouldNotify(found, defaults: AppFolder.defaults) {
+                    DesktopNotification.updateAvailable(found.version.text).send()
+                    LinuxUpdates.recordNotified(found, defaults: AppFolder.defaults)
+                }
                 onMainLoop {
                     update.update = found
                     update.phase = found == nil ? .upToDate : .available
