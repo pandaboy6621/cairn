@@ -12,7 +12,17 @@ public enum AppFolder {
 
     public static var backupFolder: URL {
         get { folder(from: defaults?.string(forKey: "backupFolder")) }
-        set { defaults?.set(newValue.path, forKey: "backupFolder") }
+        set { set(newValue.path, forKey: "backupFolder") }
+    }
+
+    /// Stores a setting and writes it out now. On Linux, Foundation keeps
+    /// UserDefaults in memory until synchronize(), so without it a setting never
+    /// reached ~/.config/dev.cairn.Cairn.plist and other processes (the cairn
+    /// command, the auto-backup timer) never saw it.
+    public static func set(_ value: Any?, forKey key: String) {
+        guard let defaults else { return }
+        defaults.set(value, forKey: key)
+        defaults.synchronize()
     }
 
     static func folder(from path: String?) -> URL {

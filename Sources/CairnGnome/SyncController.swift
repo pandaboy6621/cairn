@@ -220,7 +220,12 @@ extension MainView {
     }
 
     var syncActions: SyncActions {
-        SyncActions(chooseFolder: { chooseSyncFolder.signal() },
+        SyncActions(chooseFolder: {
+                        onMainLoop {
+                            FileChooser.chooseFolder(title: "Choose the Sync Folder", accept: "Sync Through This Folder",
+                                                     initial: sync.folder ?? folder) { url in setSyncFolder(url) }
+                        }
+                    },
                     turnOn: { setSync(true) },
                     turnOff: { setSync(false) },
                     syncNow: { onMainLoop { syncNow() } },

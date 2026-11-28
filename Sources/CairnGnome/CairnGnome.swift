@@ -84,22 +84,18 @@ struct MainView: View {
     @State var saving = false
     @State var folder = AppFolder.backupFolder
     @State var snapshots: [Snapshot] = []
-    @State var chooseFolder: Signal = .init()
     @State var toast: Signal = .init()
     @State var toastText = ""
     @State var wide = true
     @State var showContent = false
     @State var restore = RestoreState()
     @State var sync = SyncState()
-    @State var chooseSyncFolder: Signal = .init()
     @State var homePreview: HomePreview?
     @State var homeWide = true
     @State var showBackups = false
     @State var showRestore = false
     @State var showSync = false
     @State var preferences = false
-    @State var backUpToFolder: Signal = .init()
-    @State var chooseBackupFile: Signal = .init()
     @State var update = UpdateState()
     @State var vault = VaultState()
     @State var autoBackupOn = SystemdAutoBackup().status != nil
@@ -122,7 +118,7 @@ struct MainView: View {
         .breakpoint(minWidth: 680, matches: $wide)
         .toast(toastText, signal: $toast)
         .dialog(visible: $showBackups, title: "Backups", width: 640, height: 720) {
-            SnapshotsPage(snapshots: snapshots, folder: folder, chooseFolder: { chooseFolder.signal() })
+            SnapshotsPage(snapshots: snapshots, folder: folder, chooseFolder: { onMainLoop { chooseBackupFolder() } })
                 .topToolbar { HeaderBar.empty() }
         }
         .dialog(visible: $showRestore, title: "Restore", width: 760, height: 820) {
@@ -152,10 +148,6 @@ struct MainView: View {
             .response("Cancel", role: .close) { }
             .response("Apply", appearance: .suggested, role: .default) { onMainLoop { runSyncRestore(apply: true) } }
         }
-        .folderImporter(open: $backUpToFolder, initialFolder: folder, title: "Back Up To",
-                        acceptLabel: "Back Up Here") { url in backUp(to: url) }
-        .fileImporter(open: $chooseBackupFile, initialFolder: folder, title: "Choose a Backup File",
-                      acceptLabel: "Preview") { url in previewFile(url) }
         .preferencesDialog(visible: $preferences)
         .preferencesPage("General", icon: .custom(name: "emblem-system-symbolic")) { page in
             page
@@ -163,7 +155,9 @@ struct MainView: View {
                     ActionRow("Backup folder")
                         .subtitle(BackupFolder.displayPath(folder))
                         .suffix {
-                            Button("Change…") { preferences = false; chooseFolder.signal() }
+                            // The chooser opens over Preferences: closing Preferences in the same
+                            // update as opening the chooser crashed in GTK while it tore the window down.
+                            Button("Change…") { onMainLoop { chooseBackupFolder() } }
                                 .flat()
                                 .valign(.center)
                         }
@@ -197,16 +191,7 @@ struct MainView: View {
                         }
                 }
         }
-        .folderImporter(open: $chooseSyncFolder, initialFolder: sync.folder ?? folder, title: "Choose the Sync Folder",
-                        acceptLabel: "Sync Through This Folder") { url in setSyncFolder(url) }
         .css { Style.css }
-        .folderImporter(open: $chooseFolder, initialFolder: folder, title: "Choose a Backup Folder",
-                        acceptLabel: "Use This Folder") { url in
-            folder = url
-            AppFolder.backupFolder = url
-            loadSnapshots()
-            if let device = checklist?.source.device.name { refreshVault(device: device) }
-        }
         .onAppear {
             Style.addIconSearchPath()
             WindowShot.scheduleIfRequested(select: { page in
@@ -234,6 +219,16 @@ struct MainView: View {
                     if wide != homeWide { homeWide = wide }
                 }
             }
+        }
+    }
+
+    /// Preferences' Change…: pick the backup folder (a NAS share works too).
+    func chooseBackupFolder() {
+        FileChooser.chooseFolder(title: "Choose a Backup Folder", accept: "Use This Folder", initial: folder) { url in
+            folder = url
+            AppFolder.backupFolder = url
+            loadSnapshots()
+            if let device = checklist?.source.device.name { refreshVault(device: device) }
         }
     }
 
@@ -516,15 +511,23 @@ struct MainView: View {
         HomeActions(open: go,
                     preferences: { preferences = true },
                     backUp: { backUp() },
-                    backUpTo: { backUpToFolder.signal() },
+                    backUpTo: {
+                        onMainLoop {
+                            FileChooser.chooseFolder(title: "Back Up To", accept: "Back Up Here", initial: folder) { url in backUp(to: url) }
+                        }
+                    },
                     showLastBackup: { if let s = mySnapshots.first { Self.openInFiles(s.url) } },
                     openFolder: { Self.openInFiles(folder) },
-                    changeFolder: { chooseFolder.signal() },
+                    changeFolder: { onMainLoop { chooseBackupFolder() } },
                     applyPreset: { preset in checklist?.apply(preset) },
                     scanAgain: { onMainLoop { scan() } },
                     previewLatest: { if let s = restoreChoices.first { previewSnapshot(s) } },
                     preview: { previewSnapshot($0) },
-                    chooseBackupFile: { chooseBackupFile.signal() },
+                    chooseBackupFile: {
+                        onMainLoop {
+                            FileChooser.chooseFile(title: "Choose a Backup File", accept: "Preview", initial: folder) { url in previewFile(url) }
+                        }
+                    },
                     showPreviewInFiles: {
                         if let p = homePreview { Self.openInFiles(p.snapshot?.url ?? p.file?.deletingLastPathComponent() ?? folder) }
                     },
