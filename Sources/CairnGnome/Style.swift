@@ -181,6 +181,8 @@ enum Style {
     }()
 
     static let baseCSS = """
+    /* The sidebar's "Setup" heading row: no hover or selection background. */
+    row.sidebar-heading, row.sidebar-heading:hover { background: none; min-height: 0; }
     .tile { border-radius: 8px; padding: 6px; color: white; }
     .tile-large { border-radius: 11px; padding: 10px; }
     .tile-xl { border-radius: 13px; padding: 12px; }

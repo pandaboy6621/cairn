@@ -42,12 +42,15 @@ enum Destination: Hashable, Identifiable {
     case home
     /// Sync, under Home like the Mac app's sidebar.
     case sync
+    /// The "Setup" heading above the categories: shown, never selected.
+    case setupHeading
     case category(ChecklistCategory)
 
     var id: String {
         switch self {
         case .home: return "home"
         case .sync: return "sync"
+        case .setupHeading: return "setup-heading"
         case .category(let c): return c.rawValue
         }
     }
@@ -56,6 +59,7 @@ enum Destination: Hashable, Identifiable {
         switch self {
         case .home: return "Home"
         case .sync: return "Sync"
+        case .setupHeading: return "Setup"
         case .category(let c): return Style.title(c)
         }
     }
@@ -64,6 +68,7 @@ enum Destination: Hashable, Identifiable {
         switch self {
         case .home: return "user-home-symbolic"
         case .sync: return "emblem-synchronizing-symbolic"
+        case .setupHeading: return ""
         case .category(let c): return Style.icon(c)
         }
     }
@@ -72,6 +77,7 @@ enum Destination: Hashable, Identifiable {
         switch self {
         case .home: return "tint-blue"
         case .sync: return "tint-purple"
+        case .setupHeading: return ""
         case .category(let c): return Style.tint(c)
         }
     }
@@ -107,7 +113,7 @@ struct MainView: View {
 
     var destinations: [Destination] {
         let categories = checklist.map { LinuxChecklist.categories(in: $0) } ?? []
-        return [.home, .sync] + categories.map { .category($0) }
+        return [.home, .sync] + (categories.isEmpty ? [] : [.setupHeading]) + categories.map { .category($0) }
     }
 
     var view: Body {
@@ -240,7 +246,7 @@ struct MainView: View {
             deviceHeader
             ScrollView {
                 List(destinations, id: \.id, selection: Binding { selection.id } set: { id in
-                    if let d = destinations.first(where: { $0.id == id }), d != selection { go(d) }
+                    if let d = destinations.first(where: { $0.id == id }), d != selection, d != .setupHeading { go(d) }
                 }) { d in
                     sidebarRow(d)
                 }
@@ -279,7 +285,8 @@ struct MainView: View {
     }
 
     func sidebarRow(_ d: Destination) -> AnyView {
-        HStack(spacing: 12) {
+        if d == .setupHeading { return sidebarHeading(d.title) }
+        return HStack(spacing: 12) {
             Symbol(icon: .custom(name: d.icon))
                 .pixelSize(16)
                 .style("tile")
@@ -297,10 +304,36 @@ struct MainView: View {
         .padding(4, [.leading, .trailing])
     }
 
+    /// A section title in the sidebar, like GNOME's: small and dim. Its list row
+    /// can't be selected or activated, so it never takes the highlight.
+    func sidebarHeading(_ title: String) -> AnyView {
+        Text(title)
+            .captionHeading()
+            .dimLabel()
+            .halign(.start)
+            .padding(14, [.top])
+            .padding(2, [.bottom])
+            .padding(6, [.leading])
+            .inspect { storage, _ in
+                guard let widget = storage.opaquePointer else { return }
+                var parent = gtk_widget_get_parent(UnsafeMutablePointer<GtkWidget>(widget))
+                while let p = parent, g_type_check_instance_is_a(UnsafeMutablePointer<GTypeInstance>(OpaquePointer(p)), gtk_list_box_row_get_type()) == 0 {
+                    parent = gtk_widget_get_parent(p)
+                }
+                if let row = parent {
+                    gtk_list_box_row_set_selectable(UnsafeMutableRawPointer(row).assumingMemoryBound(to: GtkListBoxRow.self), 0)
+                    gtk_list_box_row_set_activatable(UnsafeMutableRawPointer(row).assumingMemoryBound(to: GtkListBoxRow.self), 0)
+                    gtk_widget_set_focusable(row, 0)
+                    gtk_widget_add_css_class(row, "sidebar-heading")
+                }
+            }
+    }
+
     func badge(_ d: Destination) -> String {
         switch d {
         case .home: return ""
         case .sync: return sync.incomingCount > 0 ? "\(sync.incomingCount)" : ""
+        case .setupHeading: return ""
         case .category(let c): return checklist.map { "\($0.count(in: c).total)" } ?? ""
         }
     }
@@ -376,6 +409,7 @@ struct MainView: View {
         guard let list = checklist else { return "" }
         switch selection {
         case .home: return scannedAt.map { "Scanned at " + Style.time($0) } ?? ""
+        case .setupHeading: return ""
         case .sync: return sync.enabled ? HomeCardText.syncStatus(on: true, syncing: sync.phase == .syncing, pending: sync.incomingCount, lastSync: sync.lastSync) : "Off"
         case .category(let c):
             let n = list.count(in: c)
