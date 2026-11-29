@@ -62,6 +62,10 @@ set up a Windows or Linux PC.
 - **Local folder or NAS.** Point Cairn at a mounted SMB share. If the NAS is offline, snapshots wait on
   your Mac and copy over when it's back.
 - **Automatic backups.** A background agent backs up on a schedule and soon after your settings change.
+- **Old snapshots cleaned up (optional).** Set a limit in Settings → Backups (keep the newest N, and
+  optionally under a size) and each backup removes that computer's oldest snapshots over it. The newest 3
+  are always kept and other computers' snapshots are never touched. CLI:
+  `cairn snapshots --clean-up --keep 50` (dry run; add `--apply`, or `--save-limits` to make it the setting).
 - **Clean diffs.** Manifests are deterministic YAML with sorted keys and stable ordering.
 
 ### Restore

@@ -60,6 +60,8 @@ private struct BackupSettings: View {
                     .foregroundStyle(.secondary)
             }
 
+            OldSnapshotsSection()
+
             Section {
                 Toggle("Back up automatically", isOn: Binding(
                     get: { model.autoBackup != nil },
@@ -160,6 +162,39 @@ private struct UpdateSettings: View {
         case .idle:
             guard let last = model.updates.lastChecked else { return "Not checked yet." }
             return "Last checked " + last.formatted(.relative(presentation: .named)) + "."
+        }
+    }
+}
+
+/// How many snapshots to keep before the oldest are removed. Stored where `cairn`
+/// and the automatic backups read it (`SnapshotRetention.Policy.saved`).
+private struct OldSnapshotsSection: View {
+    @AppStorage(SnapshotRetention.Policy.keepKey) private var keep = 0
+    @AppStorage(SnapshotRetention.Policy.maxMBKey) private var maxMB = 0
+    static let sizes = [100, 250, 500, 1000, 5000]
+
+    var body: some View {
+        Section {
+            Toggle("Remove old snapshots automatically", isOn: Binding(
+                get: { keep > 0 || maxMB > 0 },
+                set: { on in
+                    if on { keep = keep > 0 ? keep : 50 } else { keep = 0; maxMB = 0 }
+                }))
+            if keep > 0 || maxMB > 0 {
+                Stepper(value: Binding(get: { max(keep, SnapshotRetention.minimumKept) }, set: { keep = $0 }),
+                        in: SnapshotRetention.minimumKept...1000, step: keep >= 100 ? 50 : 10) {
+                    LabeledContent("Keep the newest", value: "\(max(keep, SnapshotRetention.minimumKept)) snapshots")
+                }
+                Picker("And keep them under", selection: $maxMB) {
+                    Text("Any size").tag(0)
+                    ForEach(Self.sizes, id: \.self) { mb in
+                        Text(mb >= 1000 ? "\(mb / 1000) GB" : "\(mb) MB").tag(mb)
+                    }
+                }
+            }
+        } footer: {
+            Text("After each backup, this Mac's oldest snapshots over the limit are removed from the backup folder. The newest 3 are always kept, and other computers' snapshots are never touched. Snapshots are small (about 100 KB each), so a limit mainly keeps the list tidy.")
+                .foregroundStyle(.secondary)
         }
     }
 }

@@ -247,6 +247,13 @@ struct Backup: ParsableCommand {
 }
 
 struct Snapshots: ParsableCommand {
+    static func describe(_ p: SnapshotRetention.Policy) -> String {
+        var parts: [String] = []
+        if let k = p.keep { parts.append("at most \(k) snapshots") }
+        if let b = p.maxBytes { parts.append("under \(ByteCountFormatter.string(fromByteCount: b, countStyle: .file))") }
+        return parts.isEmpty ? "No limits: every snapshot is kept." : "Keeping " + parts.joined(separator: " and ") + " per computer (never fewer than \(SnapshotRetention.minimumKept))."
+    }
+
     static let configuration = CommandConfiguration(
         abstract: "List snapshots, or show what changed between two.",
         discussion: """
@@ -254,8 +261,30 @@ struct Snapshots: ParsableCommand {
             With --diff, compares a snapshot with the one before it (default: the newest),
             or two snapshots with each other. To roll back, run
             `cairn restore --from <snapshot id>` (a dry run until you add --apply).
+
+            With --clean-up, lists this computer's oldest snapshots that are over the
+            limits (--keep, --max-mb, or the ones set in the app), and removes them
+            with --apply. The newest 3 are always kept, and other computers'
+            snapshots are never touched. --save-limits stores --keep and --max-mb as
+            the app's setting, so every later backup cleans up on its own (0 turns a
+            limit off).
             """
     )
+
+    @Flag(name: .long, help: "Remove this computer's oldest snapshots that are over the limits (dry run unless --apply).")
+    var cleanUp = false
+
+    @Option(name: .long, help: "With --clean-up or --save-limits: keep at most this many snapshots.")
+    var keep: Int?
+
+    @Option(name: .long, help: "With --clean-up or --save-limits: keep this computer's snapshots under this many MB.")
+    var maxMb: Int?
+
+    @Flag(name: .long, help: "Save --keep and --max-mb as the limits every backup uses.")
+    var saveLimits = false
+
+    @Flag(name: .long, help: "With --clean-up: really remove them.")
+    var apply = false
 
     @Option(name: .customLong("in"), help: "The backup folder. Default: the one set in the app.")
     var folder: String?
@@ -272,11 +301,39 @@ struct Snapshots: ParsableCommand {
     func validate() throws {
         if !diff && !ids.isEmpty { throw ValidationError("Snapshot ids only make sense with --diff.") }
         if ids.count > 2 { throw ValidationError("--diff takes at most two snapshot ids.") }
+        if (keep.map { $0 < 0 } ?? false) || (maxMb.map { $0 < 0 } ?? false) { throw ValidationError("Limits can't be negative.") }
+        if saveLimits && keep == nil && maxMb == nil { throw ValidationError("--save-limits needs --keep or --max-mb.") }
+        if apply && !cleanUp { throw ValidationError("--apply only works with --clean-up.") }
     }
 
     func run() throws {
         let store = SnapshotStore(root: folder.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) } ?? appBackupFolder())
         let device = all ? nil : SetupScanner().device().name
+        if saveLimits {
+            if let keep { AppFolder.set(keep, forKey: SnapshotRetention.Policy.keepKey) }
+            if let maxMb { AppFolder.set(maxMb, forKey: SnapshotRetention.Policy.maxMBKey) }
+            print("Saved. " + Self.describe(.saved))
+            if !cleanUp { return }
+        }
+        if cleanUp {
+            let saved = SnapshotRetention.Policy.saved
+            let policy = SnapshotRetention.Policy(keep: keep ?? saved.keep, maxBytes: maxMb.map { Int64($0) * 1_000_000 } ?? saved.maxBytes)
+            guard !policy.isOff else {
+                print("No limits set. Pass --keep or --max-mb (add --save-limits to keep them).")
+                return
+            }
+            let me = SetupScanner().device().name
+            let report = try SnapshotRetention.prune(store, device: me, policy: policy, apply: apply)
+            print(Self.describe(policy))
+            if report.isEmpty { print("Nothing to remove."); return }
+            for s in report.removed { print("\(apply ? "Removed" : "Would remove")  \(s.id)  \(s.info.summary)") }
+            if !report.removedFonts.isEmpty {
+                print("\(apply ? "Removed" : "Would remove") \(report.removedFonts.count) font cop\(report.removedFonts.count == 1 ? "y" : "ies") no snapshot uses.")
+            }
+            print("\(apply ? "Freed" : "Would free") \(ByteCountFormatter.string(fromByteCount: report.freedBytes, countStyle: .file)).")
+            if !apply { print("Dry run: nothing removed. Add --apply to remove them.") }
+            return
+        }
         guard diff else {
             let list = store.list(device: device)
             if list.isEmpty { print("No snapshots in \(BackupFolder.displayPath(store.root))."); return }

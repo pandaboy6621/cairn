@@ -13,9 +13,13 @@ public struct BackupRun: Sendable {
     public var folder: URL
     public var queue: URL
     public var isDefaultFolder: Bool
+    /// When to remove this computer's oldest snapshots (off unless set in Settings).
+    public var retention: SnapshotRetention.Policy
 
-    public init(folder: URL, queue: URL = BackupRun.defaultQueueURL, isDefaultFolder: Bool? = nil) {
+    public init(folder: URL, queue: URL = BackupRun.defaultQueueURL, isDefaultFolder: Bool? = nil,
+                retention: SnapshotRetention.Policy = .saved) {
         self.folder = folder
+        self.retention = retention
         self.queue = queue
         self.isDefaultFolder = isDefaultFolder
             ?? (folder.standardizedFileURL == BackupFolder.defaultURL.standardizedFileURL)
@@ -37,6 +41,8 @@ public struct BackupRun: Sendable {
         public var outcome: Outcome
         /// Queued snapshots copied into the backup folder on this run.
         public var flushed: [Snapshot] = []
+        /// Old snapshots removed after saving, to stay within the limits.
+        public var pruned = SnapshotRetention.Report()
     }
 
     public var store: SnapshotStore { SnapshotStore(root: folder) }
@@ -91,7 +97,11 @@ public struct BackupRun: Sendable {
         let flushed = try flushQueue()
         let secrets = Self.secrets(for: manifest, from: VaultStore.readSecrets(in: folder, device: manifest.device.name))
         switch try store.save(manifest, excluded: excluded, trigger: trigger, at: date, force: force, secrets: secrets) {
-        case .saved(let s): return Result(outcome: .saved(s), flushed: flushed)
+        case .saved(let s):
+            // A clean-up problem never fails the backup that was just saved.
+            let pruned = (try? SnapshotRetention.prune(store, device: manifest.device.name, policy: retention, apply: true))
+                ?? SnapshotRetention.Report()
+            return Result(outcome: .saved(s), flushed: flushed, pruned: pruned)
         case .unchanged(let s): return Result(outcome: .unchanged(s), flushed: flushed)
         }
     }

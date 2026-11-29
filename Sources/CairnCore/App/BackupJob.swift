@@ -46,6 +46,9 @@ public enum BackupJob {
         switch result.outcome {
         case .saved(let s):
             lines.append("\(stamp)Saved snapshot \(s.id) (\(s.info.summary)) in \(BackupFolder.displayPath(s.url))")
+            if !result.pruned.removed.isEmpty {
+                lines.append("\(stamp)Removed \(result.pruned.removed.count) old snapshot\(result.pruned.removed.count == 1 ? "" : "s") to stay within the limit.")
+            }
         case .queued(let s):
             lines.append("\(stamp)\(BackupFolder.displayPath(folder)) is offline; queued snapshot \(s.id) until it's back.")
         case .unchanged(let s):
