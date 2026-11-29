@@ -4,20 +4,20 @@
 
 # Cairn
 
-**Set up a new Mac in minutes.**
+**Set up a new computer in minutes, on macOS, Windows, or Linux.**
 
-Cairn backs up, restores, and syncs your Mac's *setup*: apps, Homebrew packages, Dock, system settings,
-app preferences, displays, fonts, and network shares. It never touches your files. A Windows app and a Linux
-setup kit take the same backups to a PC.
+Cairn backs up, restores, and syncs your computer's *setup*: apps and packages, the Dock or taskbar,
+system settings, app preferences, displays, fonts, and network shares. It never touches your files.
+There's a native app for each platform, and one backup can set up a Mac, a Windows PC, or a Linux machine.
 
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-4B44B8?logo=apple&logoColor=white)
 ![Apple Silicon](https://img.shields.io/badge/Apple%20Silicon-first-2BB5A5)
 ![Swift 5.9+](https://img.shields.io/badge/Swift-5.9%2B-F05138?logo=swift&logoColor=white)
 ![Status](https://img.shields.io/badge/status-early%20development-F9C74F)
 ![Windows app](https://img.shields.io/badge/Windows-app-2BB5A5?logo=windows&logoColor=white)
-![Linux](https://img.shields.io/badge/Linux-CLI%20%2B%20setup%20kit-2BB5A5?logo=linux&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-GNOME%20app%20%2B%20CLI-2BB5A5?logo=linux&logoColor=white)
 
-**[⬇︎ Download the latest release](https://github.com/pandaboy6621/cairn/releases/latest)** (Mac and Windows)
+**[⬇︎ Download the latest release](https://github.com/pandaboy6621/cairn/releases/latest)** (Mac, Windows, and Linux)
 
 <br>
 
@@ -29,18 +29,22 @@ setup kit take the same backups to a PC.
 
 ## Why Cairn?
 
-Think **Homebrew Bundle + macprefs + a dotfiles playbook**, wrapped in a native SwiftUI app with a
-checklist, snapshots, and NAS storage. Cairn records your setup as a readable YAML manifest of
-*intent* ("VLC is installed", "the Dock auto-hides"), not raw OS files. The same manifest can
-set up a Windows or Linux PC.
+Think **Homebrew Bundle + macprefs + a dotfiles playbook**, made cross-platform and wrapped in native
+apps (SwiftUI on the Mac, a Windows app, and a GNOME app on Linux) with a checklist, snapshots, and NAS
+storage. Cairn records your setup as a readable YAML manifest of *intent* ("VLC is installed", "the
+Dock auto-hides"), not raw OS files, so the same manifest can set up any of the three.
 
 > [!NOTE]
-> Cairn is not Time Machine. It never backs up Documents, Photos, or other personal files. It
+> Cairn is not a file backup like Time Machine or File History. It never backs up Documents, Photos, or other personal files. It
 > stores the setup that makes a machine feel like *yours*.
 
 ## ✨ Features
 
 ### Back up
+
+This table is what the Mac app saves. The Windows and Linux apps save their equivalents (winget, apt,
+dnf and Flatpak packages, the taskbar or GNOME dock, and system settings); see
+[Windows and Linux](#windows-and-linux).
 
 | Category | What's saved |
 |---|---|
@@ -87,8 +91,8 @@ set up a Windows or Linux PC.
 
 ### Sync
 
-- **Through a NAS folder or straight between Macs.** Pair Macs with a code, then choose what syncs:
-  a preset, whole categories, or single items.
+- **Through a NAS folder or straight between computers.** Pair Macs and PCs with a code, then choose
+  what syncs: a preset, whole categories, or single items.
 - **Installs and removals, with your say-so.** Cairn notices when you install or remove an app or
   Homebrew package. It asks whether your other Macs should get the change too. When they check in,
   each one shows a notification ("Studio Mac installed VLC: Install / Not on This Mac", or "Uninstall /
@@ -97,14 +101,15 @@ set up a Windows or Linux PC.
 
 ### Use it your way
 
-- **Native Mac app.** Home dashboard, a checklist for every category with search and item counts,
-  presets (Minimal, Developer, Everything), drag and drop, and a Settings window.
+- **Native apps on every platform.** The Mac app has a Home dashboard, a checklist for every category
+  with search and item counts, presets (Minimal, Developer, Everything), drag and drop, and a Settings
+  window. The Windows app and the Linux GNOME app cover back up, set up, the vault, and sync.
 - **Full CLI.** Everything the app does, `cairn` does too, so it's scriptable.
 - **Keeps itself up to date.** Cairn checks GitHub Releases a minute after it opens and every 6 hours,
   and installs a new version on its own (Settings → Updates turns either off). An update is installed
   only if it matches the release's checksum, bundle id, version and code signature, and never during a
   restore, scan or backup. **Cairn → Check for Updates…** (also in the menu bar icon) checks on demand.
-  The Windows app does the same.
+  The Windows and Linux apps do the same.
 - **Safe by design.** Scanning is read-only and runs through a command allowlist. Secrets are never logged.
 
 ## 🗺️ Roadmap
@@ -116,8 +121,8 @@ set up a Windows or Linux PC.
 | 3 | Snapshots, NAS storage, automatic backups, network shares | ✅ Done |
 | 4 | 🔐 Encrypted vault: Wi-Fi networks, SSH keys, API tokens, share passwords, VPN list | ✅ Done |
 | 5 | Full restore: Xcode tools → Homebrew → packages → App Store → settings → layout | 🚧 In progress (all steps built, Restore button in the app; VM testing) |
-| 6 | 🔄 Sync between your Macs, auto-discovered on your network | 🚧 In progress (NAS or device-to-device, pairing with codes, installs and removals confirmed on each Mac; VM testing) |
-| 7 | 🪟 **Windows** (winget) and 🐧 **Linux** (apt, dnf, Flatpak) | 🚧 In progress (Windows app: back up, set up, vault, sync between PCs and from Macs. Linux: `cairn` CLI and setup kits) |
+| 6 | 🔄 Sync between your computers, auto-discovered on your network | 🚧 In progress (NAS or device-to-device, pairing with codes, installs and removals confirmed on each Mac; VM testing) |
+| 7 | 🪟 **Windows** (winget) and 🐧 **Linux** (apt, dnf, Flatpak) | 🚧 In progress (Windows app: back up, set up, vault, sync between PCs and from Macs. Linux: GNOME app, `cairn` CLI, and setup kits) |
 | 8 | ✍️ Signed and notarized releases | Planned (needs an Apple Developer ID; Windows code signing) |
 
 ### Windows and Linux
@@ -139,7 +144,14 @@ unzip, run `Cairn.exe`; see [Getting started](#-getting-started) if Windows bloc
 See [`windows/README.md`](windows/README.md) to build it. The app isn't code-signed yet, so SmartScreen
 warns the first time (More info → Run anyway).
 
-**Linux:** CairnCore and the `cairn` CLI build and run on Linux (`cairn scan` reads a Linux machine).
+**Linux app** (the AppImage or `.deb` from the [latest release](https://github.com/pandaboy6621/cairn/releases/latest);
+needs Ubuntu 26.04 or newer, or another distro with GNOME 50-era libraries):
+
+- **A GNOME app** with Home, Restore, Sync and the encrypted vault, reading and writing the same backups
+  as the Mac and Windows apps.
+- **Automatic backups** on a systemd user timer, plus notifications for backups, waiting sync changes and
+  updates.
+- **The `cairn` CLI** runs on Linux too (`cairn scan` reads a Linux machine).
 
 **Setup kits, no app needed:** **File → Export for Windows…** (or Linux, or `cairn export windows|linux`)
 turns a backup into a kit for a PC:
@@ -185,7 +197,8 @@ you can read and diff it.
 ## 🚀 Getting started
 
 **Download:** the [latest release](https://github.com/pandaboy6621/cairn/releases/latest) has `Cairn.app`
-for the Mac and `Cairn.exe` for Windows. Neither is signed yet, so each system warns the first time.
+for the Mac, `Cairn.exe` for Windows, and an AppImage and a `.deb` for Linux. The Mac and Windows apps
+aren't signed yet, so each system warns the first time.
 
 **Mac install:**
 
@@ -218,7 +231,18 @@ for the Mac and `Cairn.exe` for Windows. Neither is signed yet, so each system w
    App Control is on, it blocks unsigned apps outright and there's no way past it for one app; Cairn
    will run there once releases are code-signed.
 
-**Or build it yourself.** You'll need macOS 14 or later on Apple Silicon, and Swift 5.9 or later (the Command Line Tools are
+**Linux install:**
+
+- **`.deb`:** double-click `cairn_<version>_amd64.deb` to install it with App Center, or run
+  `sudo apt install ./cairn_<version>_amd64.deb`.
+- **AppImage:** make it executable and open it; it adds itself to the app grid the first time it runs:
+
+  ```bash
+  chmod +x Cairn-<version>-x86_64.AppImage
+  ./Cairn-<version>-x86_64.AppImage
+  ```
+
+**Or build it yourself.** For the Mac app you'll need macOS 14 or later on Apple Silicon, and Swift 5.9 or later (the Command Line Tools are
 enough; you don't need Xcode). Optional, for scanning: Homebrew and `mas` (`brew install mas`).
 
 Build `Cairn.app` and put it in `~/Applications`:
