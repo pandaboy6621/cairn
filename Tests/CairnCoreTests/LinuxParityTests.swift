@@ -415,17 +415,17 @@ import Testing
 
     static let macDock = ["/System/Library/CoreServices/Finder.app", "/Applications/Safari.app", "/Applications/Brave Browser.app",
                           "spacer", "/Applications/Visual Studio Code.app", "/System/Applications/Utilities/Terminal.app",
-                          "/Applications/Some Unknown Thing.app", "/System/Applications/System Settings.app"]
+                          "/Applications/Some Unknown Thing.app", "/System/Applications/System Settings.app", "/Applications/Example Chat.app"]
 
     @Test func macDockBecomesFavouriteCandidatesInOrder() {
         let packages = [PackageItem(id: "brave-browser", kind: .cask, resolvers: ["brew": "brave-browser"]),
                         PackageItem(id: "visual-studio-code", kind: .cask, resolvers: ["brew": "visual-studio-code"])]
-        let favs = DockFavorites.linux(dock: Self.macDock, packages: packages)
+        let favs = DockFavorites.linux(dock: Self.macDock, packages: packages).map(\.ids)
         #expect(favs.first == ["org.gnome.Nautilus.desktop"])
         #expect(favs.contains { $0.contains("brave-browser.desktop") })
         #expect(favs.contains { $0.contains("code.desktop") })
         #expect(favs.contains { $0.first == "org.gnome.Ptyxis.desktop" })
-        #expect(favs.last == ["org.gnome.Settings.desktop"])
+        #expect(favs.contains(["org.gnome.Settings.desktop"]))
         #expect(!favs.joined().contains { $0.lowercased().contains("safari") }) // Mac-only
         // Same order as the Dock.
         let brave = favs.firstIndex { $0.contains("brave-browser.desktop") }!, code = favs.firstIndex { $0.contains("code.desktop") }!
@@ -442,6 +442,8 @@ import Testing
         for id in ["org.gnome.Nautilus.desktop", "brave-browser.desktop", "org.gnome.Ptyxis.desktop"] {
             try Self.write("[Desktop Entry]\n", to: home.appendingPathComponent(".local/share/applications/\(id)"))
         }
+        // A vendor's launcher whose id Cairn can't guess: found by its name.
+        try Self.write("[Desktop Entry]\nName=Example Chat\n", to: home.appendingPathComponent(".local/share/applications/com.example.Chat.desktop"))
         let m = Manifest(device: Device(name: "test-mac", os: "macos", osVersion: "26.1"), created: Date(timeIntervalSince1970: 0),
                          packages: [PackageItem(id: "brave-browser", kind: .cask, resolvers: ["brew": "brave-browser"])],
                          layout: Layout(dock: DockLayout(apps: Self.macDock)))
@@ -459,10 +461,11 @@ import Testing
             try p.run(); p.waitUntilExit()
             return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         }
-        let want = "['org.gnome.Nautilus.desktop', 'brave-browser.desktop', 'org.gnome.Ptyxis.desktop']"
+        // The Dock's apps in order, then what was pinned here that the Dock doesn't have.
+        let want = "['org.gnome.Nautilus.desktop', 'brave-browser.desktop', 'org.gnome.Ptyxis.desktop', 'com.example.Chat.desktop', 'firefox_firefox.desktop']"
         let dry = try run(false)
         #expect(dry.contains("would change dock favourites from ['firefox_firefox.desktop'] to \(want)"))
-        #expect(dry.contains("skipped 3 Dock app(s) not installed here"))
+        #expect(dry.contains("skipped 3 Dock app(s) not installed here: Visual Studio Code Some Unknown Thing System Settings"))
         _ = try run(true)
         #expect(try String(contentsOfFile: log, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) == want)
     }

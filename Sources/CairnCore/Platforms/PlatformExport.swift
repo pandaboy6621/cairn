@@ -63,7 +63,7 @@ public struct PlatformExport: Equatable, Sendable {
     public struct DefaultApp: Equatable, Sendable { public var type: String; public var app: String }
     public var defaultApps: [DefaultApp] = []
     /// Linux from a Mac backup: dock favourites in the Dock's order, launcher ids to try for each.
-    public var dockFavorites: [[String]] = []
+    public var dockFavorites: [DockFavorites.Pin] = []
     /// Repositories that can't be added by the script (no signing key, or odd values).
     public var reposByHand: [String] = []
     /// apt packages from a Linux backup: they have no dnf names, which isn't worth listing one by one.
@@ -699,22 +699,42 @@ public struct PlatformExport: Equatable, Sendable {
         return ok && address.count <= 512 ? address : nil
     }
 
-    /// The Mac's Dock as GNOME's dock favourites: for each app the first launcher found,
-    /// in the Dock's order. Replaces the current favourites, like the Windows taskbar.
+    /// The Mac's Dock as GNOME's dock favourites: for each app the first launcher found
+    /// (by id, else an installed launcher with the app's name), in the Dock's order,
+    /// then the favourites already here that the Dock doesn't have (Linux-only apps).
     func bashDockFavorites() -> String {
         guard target == .linux, !dockFavorites.isEmpty else { return "" }
-        var s = "DOCK_APPS=(\(dockFavorites.map { sh($0.joined(separator: " ")) }.joined(separator: " ")))\n"
+        var s = "DOCK_APPS=(\(dockFavorites.map { sh($0.ids.joined(separator: " ")) }.joined(separator: " ")))\n"
+        s += "DOCK_NAMES=(\(dockFavorites.map { sh($0.name) }.joined(separator: " ")))\n"
         s += """
+        app_named() { # app name → an installed launcher with that Name=
+          local d f
+          [ -n "$1" ] || return 1
+          for d in "$HOME/.local/share/applications" /usr/share/applications /usr/local/share/applications \\
+                   /var/lib/flatpak/exports/share/applications "$HOME/.local/share/flatpak/exports/share/applications" \\
+                   /var/lib/snapd/desktop/applications; do
+            f=$(grep -lixF -- "Name=$1" "$d"/*.desktop 2>/dev/null | head -1)
+            [ -n "$f" ] && { basename "$f"; return 0; }
+          done
+          return 1
+        }
         if command -v gsettings >/dev/null 2>&1 && gsettings get org.gnome.shell favorite-apps >/dev/null 2>&1; then
           echo "Dock (1)"
           pins=() notfound=()
-          for choices in "${DOCK_APPS[@]}"; do
+          for i in "${!DOCK_APPS[@]}"; do
             hit=""
-            for id in $choices; do if app_here "$id"; then hit=$id; break; fi; done
-            if [ -n "$hit" ]; then pins+=("'$hit'"); else notfound+=("${choices%% *}"); fi
+            for id in ${DOCK_APPS[$i]}; do if app_here "$id"; then hit=$id; break; fi; done
+            [ -z "$hit" ] && hit=$(app_named "${DOCK_NAMES[$i]}")
+            if [ -n "$hit" ] && [[ " ${pins[*]} " != *" $hit "* ]]; then pins+=("$hit")
+            elif [ -z "$hit" ]; then notfound+=("${DOCK_NAMES[$i]:-${DOCK_APPS[$i]%% *}}"); fi
           done
-          want="[$(IFS=,; echo "${pins[*]}" | sed "s/,/, /g")]"
           now=$(gsettings get org.gnome.shell favorite-apps)
+          # Keep what's pinned here that the Dock doesn't have, after the Dock's apps.
+          for id in $(printf '%s' "$now" | grep -o "'[^']*'" | tr -d "'"); do
+            [[ " ${pins[*]} " == *" $id "* ]] || pins+=("$id")
+          done
+          want="[$(printf "'%s', " "${pins[@]}" | sed 's/, $//')]"
+          [ ${#pins[@]} -eq 0 ] && want="@as []"
           if [ "$now" = "$want" ]; then echo "  dock favourites are already $want"
           elif [ $APPLY = 1 ]; then echo "  changing dock favourites from $now to $want"; gsettings set org.gnome.shell favorite-apps "$want" || failed+=("dock")
           else echo "  would change dock favourites from $now to $want"; fi

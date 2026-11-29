@@ -6,8 +6,15 @@ import Foundation
 /// the package catalog to their Flathub, apt or Snap names. Each app gets a few
 /// launcher ids to try, and the setup script pins the first one installed.
 public enum DockFavorites {
-    public static func linux(dock: [String], packages: [PackageItem]) -> [[String]] {
-        var out: [[String]] = [["org.gnome.Nautilus.desktop"]]
+    /// One Dock app: its name (to find an installed launcher by `Name=` when no id
+    /// matches) and the launcher ids to try, most likely first.
+    public struct Pin: Equatable, Sendable {
+        public var name: String
+        public var ids: [String]
+    }
+
+    public static func linux(dock: [String], packages: [PackageItem]) -> [Pin] {
+        var out: [Pin] = [Pin(name: "Files", ids: ["org.gnome.Nautilus.desktop"])]
         let casks = Dictionary(packages.filter { $0.kind == .cask }.map { (key($0.id), $0) }, uniquingKeysWith: { a, _ in a })
         for path in dock {
             guard path.hasSuffix(".app") else { continue } // spacers
@@ -18,10 +25,15 @@ public enum DockFavorites {
                 ids = candidates(name: name, cask: cask)
             }
             ids = ids.filter(GnomeStartupScanner.isDesktopID)
-            guard !ids.isEmpty, !out.contains(where: { !Set($0).isDisjoint(with: ids) }) else { continue }
-            out.append(ids)
+            guard !ids.isEmpty, !out.contains(where: { !Set($0.ids).isDisjoint(with: ids) }) else { continue }
+            out.append(Pin(name: isSafeName(name) ? name : "", ids: ids))
         }
         return out
+    }
+
+    /// A name the script can look for in launchers: printable, no quotes or backslashes.
+    static func isSafeName(_ s: String) -> Bool {
+        !s.isEmpty && s.count <= 100 && s.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value < 0x7f && !"'\"\\`$".unicodeScalars.contains($0) }
     }
 
     /// "Visual Studio Code" and "visual-studio-code" both → "visualstudiocode".
