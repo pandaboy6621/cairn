@@ -50,7 +50,9 @@ import Testing
         let p = Process(), pipe = Pipe()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
         p.arguments = [folder.appendingPathComponent("setup.sh").path] + (apply ? ["--apply"] : [])
-        p.environment = ["PATH": (try PlatformExportTests.systemTools(in: dir)).path, "HOME": home.path]
+        p.environment = ["PATH": (try PlatformExportTests.systemTools(in: dir)).path, "HOME": home.path,
+                             // Only the made-up home: no launchers from this computer.
+                             "XDG_DATA_DIRS": home.appendingPathComponent("no-system-data").path]
         p.standardOutput = pipe; p.standardError = pipe
         try p.run(); p.waitUntilExit()
         return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
@@ -138,7 +140,9 @@ import Testing
             let p = Process(), pipe = Pipe()
             p.executableURL = URL(fileURLWithPath: "/bin/bash")
             p.arguments = [folder.appendingPathComponent("setup.sh").path] + (apply ? ["--apply"] : [])
-            p.environment = ["PATH": bin.path + ":" + (try PlatformExportTests.systemTools(in: dir)).path, "HOME": home.path]
+            p.environment = ["PATH": bin.path + ":" + (try PlatformExportTests.systemTools(in: dir)).path, "HOME": home.path,
+                             // Only the made-up home: no launchers from this computer.
+                             "XDG_DATA_DIRS": home.appendingPathComponent("no-system-data").path]
             p.standardOutput = pipe; p.standardError = pipe
             try p.run(); p.waitUntilExit()
             return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
@@ -207,7 +211,9 @@ import Testing
             let p = Process(), pipe = Pipe()
             p.executableURL = URL(fileURLWithPath: "/bin/bash")
             p.arguments = [folder.appendingPathComponent("setup.sh").path] + (apply ? ["--apply"] : [])
-            p.environment = ["PATH": bin.path + ":" + (try PlatformExportTests.systemTools(in: dir)).path, "HOME": home.path]
+            p.environment = ["PATH": bin.path + ":" + (try PlatformExportTests.systemTools(in: dir)).path, "HOME": home.path,
+                             // Only the made-up home: no launchers from this computer.
+                             "XDG_DATA_DIRS": home.appendingPathComponent("no-system-data").path]
             p.standardOutput = pipe; p.standardError = pipe
             try p.run(); p.waitUntilExit()
             return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
@@ -456,7 +462,9 @@ import Testing
             let p = Process(), pipe = Pipe()
             p.executableURL = URL(fileURLWithPath: "/bin/bash")
             p.arguments = [folder.appendingPathComponent("setup.sh").path] + (apply ? ["--apply"] : [])
-            p.environment = ["PATH": bin.path + ":" + (try PlatformExportTests.systemTools(in: dir)).path, "HOME": home.path]
+            p.environment = ["PATH": bin.path + ":" + (try PlatformExportTests.systemTools(in: dir)).path, "HOME": home.path,
+                             // Only the made-up home: no launchers from this computer.
+                             "XDG_DATA_DIRS": home.appendingPathComponent("no-system-data").path]
             p.standardOutput = pipe; p.standardError = pipe
             try p.run(); p.waitUntilExit()
             return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)

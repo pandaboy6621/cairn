@@ -483,13 +483,18 @@ public struct PlatformExport: Equatable, Sendable {
         #   bash setup.sh --apply
         APPLY=0
         KIT="$(cd "$(dirname "$0")" && pwd)"
+        launcher_dirs() { # where launchers live (XDG data dirs), one per line
+          local IFS=: d
+          printf '%s\\n' "${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+          for d in ${XDG_DATA_DIRS:-/usr/local/share:/usr/share:/var/lib/flatpak/exports/share:$HOME/.local/share/flatpak/exports/share:/var/lib/snapd/desktop}; do
+            printf '%s\\n' "$d/applications"
+          done
+        }
         app_here() { # desktop id
           local d
-          for d in "$HOME/.local/share/applications" /usr/share/applications /usr/local/share/applications \\
-                   /var/lib/flatpak/exports/share/applications "$HOME/.local/share/flatpak/exports/share/applications" \\
-                   /var/lib/snapd/desktop/applications; do
+          while IFS= read -r d; do
             [ -f "$d/$1" ] && return 0
-          done
+          done < <(launcher_dirs)
           return 1
         }
         [ "${1:-}" = "--apply" ] && APPLY=1
@@ -710,12 +715,10 @@ public struct PlatformExport: Equatable, Sendable {
         app_named() { # app name → an installed launcher with that Name=
           local d f
           [ -n "$1" ] || return 1
-          for d in "$HOME/.local/share/applications" /usr/share/applications /usr/local/share/applications \\
-                   /var/lib/flatpak/exports/share/applications "$HOME/.local/share/flatpak/exports/share/applications" \\
-                   /var/lib/snapd/desktop/applications; do
+          while IFS= read -r d; do
             f=$(grep -lixF -- "Name=$1" "$d"/*.desktop 2>/dev/null | head -1)
             [ -n "$f" ] && { basename "$f"; return 0; }
-          done
+          done < <(launcher_dirs)
           return 1
         }
         if command -v gsettings >/dev/null 2>&1 && gsettings get org.gnome.shell favorite-apps >/dev/null 2>&1; then

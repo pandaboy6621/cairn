@@ -245,7 +245,8 @@ import Testing
         let p = Process(), pipe = Pipe()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
         p.arguments = [folder.appendingPathComponent("setup.sh").path] + args
-        p.environment = ["PATH": bin.path + ":" + (try PlatformExportTests.systemTools(in: dir)).path, "HOME": home.path]
+        p.environment = ["PATH": bin.path + ":" + (try PlatformExportTests.systemTools(in: dir)).path, "HOME": home.path,
+                         "XDG_DATA_DIRS": home.appendingPathComponent("no-system-data").path]
         p.standardOutput = pipe; p.standardError = pipe
         try p.run(); p.waitUntilExit()
         return (String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
