@@ -85,6 +85,7 @@ Each category expands into individual items with their own checkboxes, a search 
 - Snapshot store: a directory (local or an SMB-mounted NAS share) with one folder per snapshot, git-style history, so there are diffs and rollback.
 - Auto-backup: a `launchd` agent (user LaunchAgent) runs the scan on a schedule and on watched plist changes (FSEvents), writing a new snapshot only if something changed.
 - NAS: treat it as a mounted path. Handle it being offline (queue and retry, never block the UI).
+- Optional NAS auto-connect (`NASAutoMount`; setting `autoMountNAS`, `cairn nas on|off|status|connect`): when the backup folder is missing, a backup checks the remembered share's file-sharing port (works over a VPN) and mounts it through NetFS with no UI, using the Keychain password.
 
 ## Sync (later milestone, not v1)
 - Device groups with per-item scope: synced, this device only, ignored.

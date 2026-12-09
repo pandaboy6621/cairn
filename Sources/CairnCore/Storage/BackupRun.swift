@@ -15,6 +15,16 @@ public struct BackupRun: Sendable {
     public var isDefaultFolder: Bool
     /// When to remove this computer's oldest snapshots (off unless set in Settings).
     public var retention: SnapshotRetention.Policy
+    /// Reconnects the backup folder's NAS share when it's missing (off unless set in Settings).
+    public var connect: @Sendable (URL) -> NASAutoMount.Outcome = BackupRun.connectNAS
+
+    public static let connectNAS: @Sendable (URL) -> NASAutoMount.Outcome = { folder in
+        #if os(macOS)
+        return NASAutoMount.connectIfNeeded(folder)
+        #else
+        return .nothingToDo
+        #endif
+    }
 
     public init(folder: URL, queue: URL = BackupRun.defaultQueueURL, isDefaultFolder: Bool? = nil,
                 retention: SnapshotRetention.Policy = .saved) {
@@ -43,6 +53,8 @@ public struct BackupRun: Sendable {
         public var flushed: [Snapshot] = []
         /// Old snapshots removed after saving, to stay within the limits.
         public var pruned = SnapshotRetention.Report()
+        /// What reconnecting the NAS did, when the folder was missing.
+        public var connected: NASAutoMount.Outcome = .nothingToDo
     }
 
     public var store: SnapshotStore { SnapshotStore(root: folder) }
@@ -106,12 +118,16 @@ public struct BackupRun: Sendable {
 
     func runLocked(_ manifest: Manifest, excluded: [String], trigger: SnapshotInfo.Trigger,
                    at date: Date, force: Bool) throws -> Result {
+        let connected = isDefaultFolder ? .nothingToDo : connect(folder)
         guard folderIsAvailable() else {
             switch try queueStore.save(manifest, excluded: excluded, trigger: trigger, at: date, force: force) {
-            case .saved(let s): return Result(outcome: .queued(s))
-            case .unchanged(let s): return Result(outcome: .unchanged(s))
+            case .saved(let s): return Result(outcome: .queued(s), connected: connected)
+            case .unchanged(let s): return Result(outcome: .unchanged(s), connected: connected)
             }
         }
+        #if os(macOS)
+        NASAutoMount.remember(folder: folder)
+        #endif
         let flushed = try flushQueue()
         let secrets = Self.secrets(for: manifest, from: VaultStore.readSecrets(in: folder, device: manifest.device.name))
         switch try store.save(manifest, excluded: excluded, trigger: trigger, at: date, force: force, secrets: secrets) {
@@ -119,8 +135,8 @@ public struct BackupRun: Sendable {
             // A clean-up problem never fails the backup that was just saved.
             let pruned = (try? SnapshotRetention.prune(store, device: manifest.device.name, policy: retention, apply: true))
                 ?? SnapshotRetention.Report()
-            return Result(outcome: .saved(s), flushed: flushed, pruned: pruned)
-        case .unchanged(let s): return Result(outcome: .unchanged(s), flushed: flushed)
+            return Result(outcome: .saved(s), flushed: flushed, pruned: pruned, connected: connected)
+        case .unchanged(let s): return Result(outcome: .unchanged(s), flushed: flushed, connected: connected)
         }
     }
 

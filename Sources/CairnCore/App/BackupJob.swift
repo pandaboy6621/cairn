@@ -43,6 +43,11 @@ public enum BackupJob {
         let stamp = auto ? "[\(ISO8601DateFormatter().string(from: now))] " : ""
         var lines: [String] = []
         var problems: [String] = auto ? [] : report.warnings.map { "warning: \($0)" }
+        switch result.connected {
+        case .connected(let share): lines.append("\(stamp)Connected \(share).")
+        case .failed(let share, let why): problems.append("Couldn't connect \(share): \(why)")
+        case .unreachable, .nothingToDo: break
+        }
         for s in result.flushed { lines.append("\(stamp)Copied queued snapshot \(s.id) to \(BackupFolder.displayPath(folder))") }
         switch result.outcome {
         case .saved(let s):

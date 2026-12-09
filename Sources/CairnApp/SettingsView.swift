@@ -60,6 +60,8 @@ private struct BackupSettings: View {
                     .foregroundStyle(.secondary)
             }
 
+            if !model.isDefaultBackupFolder { NASConnectSection(folder: model.backupFolder) }
+
             OldSnapshotsSection()
 
             Section {
@@ -168,6 +170,30 @@ private struct UpdateSettings: View {
 
 /// How many snapshots to keep before the oldest are removed. Stored where `cairn`
 /// and the automatic backups read it (`SnapshotRetention.Policy.saved`).
+private struct NASConnectSection: View {
+    let folder: URL
+    @AppStorage(NASAutoMount.enabledKey) private var enabled = false
+
+    private var share: String? {
+        NASAutoMount.share(for: folder, remembered: NASAutoMount.remembered, syncFolder: SyncLocal().folder())
+            .map(NASAutoMount.display)
+    }
+
+    var body: some View {
+        Section {
+            Toggle("Connect the NAS when it's reachable", isOn: $enabled)
+            if enabled {
+                LabeledContent("Share", value: share ?? "Not known yet")
+            }
+        } footer: {
+            Text(share == nil && enabled
+                 ? "Cairn learns which share the backup folder is on the next time it backs up while the share is connected."
+                 : "When the backup folder is missing, each backup first checks whether the NAS answers, at home or through a VPN like WireGuard, Twingate or Teleport, and connects the share using the password saved in your Keychain. If it doesn't answer, the backup waits on this Mac as usual.")
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
 private struct OldSnapshotsSection: View {
     @AppStorage(SnapshotRetention.Policy.keepKey) private var keep = 0
     @AppStorage(SnapshotRetention.Policy.maxMBKey) private var maxMB = 0

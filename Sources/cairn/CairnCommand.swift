@@ -3,7 +3,7 @@ import CairnCore
 import Foundation
 
 #if os(macOS)
-private let commands: [ParsableCommand.Type] = [Scan.self, Diff.self, Backup.self, Snapshots.self, AutoBackup.self, Restore.self,
+private let commands: [ParsableCommand.Type] = [Scan.self, Diff.self, Backup.self, Snapshots.self, AutoBackup.self, NASCommand.self, Restore.self,
                                                 Dock.self, Displays.self, VaultCommand.self, SyncCommand.self, Export.self,
                                                 UpdateCommand.self]
 #else
@@ -417,6 +417,59 @@ struct AutoBackup: ParsableCommand {
             let folder = to.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) } ?? appBackupFolder()
             try agent.install(cairn: cairn, folder: folder, everyMinutes: every)
             print("Auto-backup is on: every \(every) minutes into \(BackupFolder.displayPath(folder)).")
+        }
+    }
+}
+#endif
+
+#if os(macOS)
+struct NASCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "nas",
+        abstract: "Connect the backup folder's NAS share before backups when it's reachable.",
+        discussion: """
+            With `on`, a backup whose folder is missing first checks whether the NAS
+            answers on its file-sharing port (at home, or through a VPN such as
+            WireGuard, Twingate or Teleport) and, if so, connects the share with the
+            password saved in the Keychain, without a sign-in window. `connect` does
+            that now. Cairn learns the share the first time it backs up while it's connected.
+            """
+    )
+
+    enum Action: String, ExpressibleByArgument, CaseIterable { case on, off, status, connect }
+
+    @Argument(help: "on, off, status, or connect.")
+    var action: Action = .status
+
+    func run() throws {
+        let folder = appBackupFolder()
+        let share = NASAutoMount.share(for: folder, remembered: NASAutoMount.remembered, syncFolder: SyncLocal().folder())
+        switch action {
+        case .on:
+            NASAutoMount.isEnabled = true
+            print("Cairn connects the NAS before backups when it's reachable.")
+            if share == nil { print("It learns the share the next time it backs up while the share is connected.") }
+        case .off:
+            NASAutoMount.isEnabled = false
+            print("Cairn no longer connects the NAS by itself.")
+        case .status:
+            print("Connect the NAS when reachable: \(NASAutoMount.isEnabled ? "on" : "off")")
+            print("Backup folder: \(BackupFolder.displayPath(folder)) (\(FileManager.default.fileExists(atPath: folder.path) ? "available" : "not available"))")
+            guard let share else { print("Share: not known yet"); return }
+            print("Share: \(NASAutoMount.display(share))")
+            if let (host, port) = NASAutoMount.endpoint(share) {
+                print("Answering now: \(Reachability.answers(host: host, port: port) ? "yes" : "no")")
+            }
+        case .connect:
+            switch NASAutoMount.connectIfNeeded(folder, enabled: true) {
+            case .nothingToDo:
+                print(FileManager.default.fileExists(atPath: folder.path)
+                      ? "\(BackupFolder.displayPath(folder)) is already available."
+                      : "Cairn doesn't know which share \(BackupFolder.displayPath(folder)) is on yet.")
+            case .unreachable(let s): throw ValidationError("\(s) isn't answering. Are you on its network or VPN?")
+            case .connected(let s): print("Connected \(s).")
+            case .failed(let s, let why): throw ValidationError("Couldn't connect \(s): \(why)")
+            }
         }
     }
 }

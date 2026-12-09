@@ -55,7 +55,9 @@ public enum NetworkShareMounter {
     }
 
     /// Connects `address` (or finds it already connected) and gives its mount point.
-    public static func mount(_ address: String, completion: @escaping @Sendable (Result<URL, Error>) -> Void) {
+    /// With `allowUI` off (background runs), macOS uses the password saved in the
+    /// Keychain and fails rather than showing a sign-in window.
+    public static func mount(_ address: String, allowUI: Bool = true, completion: @escaping @Sendable (Result<URL, Error>) -> Void) {
         guard let clean = SyncFolder.withoutPassword(address), let url = URL(string: clean) else {
             completion(.failure(MountError.badAddress)); return
         }
@@ -63,7 +65,7 @@ public enum NetworkShareMounter {
             completion(.success(already.path)); return
         }
         let open = NSMutableDictionary()
-        open[kNAUIOptionKey] = kNAUIOptionAllowUI
+        open[kNAUIOptionKey] = allowUI ? kNAUIOptionAllowUI : kNAUIOptionNoUI
         var request: AsyncRequestID?
         let status = NetFSMountURLAsync(url as CFURL, nil, nil, nil, open, nil, &request, DispatchQueue.global()) { status, _, mountpoints in
             if status == 0 || status == EEXIST,
