@@ -153,7 +153,12 @@ import Testing
         #expect(!PreferenceFilter.allows(key: key, value: "x"))
     }
 
-    @Test(arguments: ["AppleSelectedInputSources", "TrackpadThreeFingerDrag", "NSStatusItem Preferred Position WiFi",
+    @Test func dropsTheInputSourceInUseNow() {
+        // macOS adds and drops the emoji picker here by itself, so every backup differed.
+        #expect(!PreferenceFilter.allows(key: "AppleSelectedInputSources", value: [["Bundle ID": "com.apple.CharacterPaletteIM"]]))
+    }
+
+    @Test(arguments: ["TrackpadThreeFingerDrag", "NSStatusItem Preferred Position WiFi",
                       "FXPreferredViewStyle", "ShowPathbar", "slowKeyDelay", "AppleEnabledInputSources"])
     func keepsRealSettings(_ key: String) {
         #expect(PreferenceFilter.allows(key: key, value: true))

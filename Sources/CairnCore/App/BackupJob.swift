@@ -33,9 +33,10 @@ public enum BackupJob {
     public static func run(folder: URL, auto: Bool, force: Bool = false, now: Date = Date()) throws -> Result {
         let backup = BackupRun(folder: folder)
         let report = SetupScanner().scan()
-        let previous = backup.previousExclusions(device: report.manifest.device.name)
-        let captured = Set(VaultStore.readSecrets(in: folder, device: report.manifest.device.name).secrets.keys)
-        let (manifest, excluded) = BackupRun.select(report.manifest, excluding: previous,
+        let scan = BackupRun.keepingLayout(report.manifest, from: backup.previousManifest(device: report.manifest.device.name))
+        let previous = backup.previousExclusions(device: scan.device.name)
+        let captured = Set(VaultStore.readSecrets(in: folder, device: scan.device.name).secrets.keys)
+        let (manifest, excluded) = BackupRun.select(scan, excluding: previous,
                                                     hasVault: VaultStore.exists(in: folder), captured: captured)
         let result = try backup.run(manifest, excluded: excluded, trigger: auto ? .auto : .manual, force: force)
 
@@ -64,7 +65,7 @@ public enum BackupJob {
         let device = report.manifest.device
         if store.config(device: device.name).enabled, mode == .direct || backup.folderIsAvailable() {
             let run = SyncRun(store: store, device: device, identity: try? local.identity(), trusted: local.trust().ids)
-            let plan = run.plan(local: report.manifest, secrets: VaultStore.readSecrets(in: folder, device: device.name))
+            let plan = run.plan(local: scan, secrets: VaultStore.readSecrets(in: folder, device: device.name))
             // Count what this computer can take, as the app does: on Linux, not a Mac's App Store apps.
             waiting = applicable(plan.incoming, store: store, device: device)
             do {

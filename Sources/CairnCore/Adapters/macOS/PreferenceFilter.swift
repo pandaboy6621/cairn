@@ -31,10 +31,18 @@ public enum PreferenceFilter {
         "BNC_",        // Branch SDK
     ]
 
+    /// Exact keys that record what's happening right now rather than a choice.
+    static let deniedKeys: Set<String> = [
+        // The input source in use at this moment. macOS adds and drops the emoji &
+        // symbols picker here on its own; the enabled sources are kept.
+        "AppleSelectedInputSources",
+    ]
+
     /// Binary values bigger than this are usually bookmarks or archived state.
     static let maxDataBytes = 1024
 
     public static func allows(key: String, value: Any) -> Bool {
+        if deniedKeys.contains(key) { return false }
         let lower = key.lowercased()
         if deniedKeyFragments.contains(where: lower.contains) { return false }
         if deniedKeyPrefixes.contains(where: key.hasPrefix) { return false }

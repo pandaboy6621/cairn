@@ -61,6 +61,24 @@ public struct BackupRun: Sendable {
         (queueStore.latest(device: device) ?? store.latest(device: device))?.info.excluded ?? []
     }
 
+    /// The newest snapshot's manifest for this device, queued or saved.
+    public func previousManifest(device: String) -> Manifest? {
+        if let q = queueStore.latest(device: device) { return try? queueStore.manifest(of: q) }
+        if let s = store.latest(device: device) { return try? store.manifest(of: s) }
+        return nil
+    }
+
+    /// A Mac that's asleep or has its lid closed reports no displays to a background
+    /// scan. That isn't a change: keep the last known arrangement and wallpaper so
+    /// the snapshot doesn't differ from the last one for no reason.
+    public static func keepingLayout(_ scan: Manifest, from previous: Manifest?) -> Manifest {
+        guard scan.layout.displays == nil, let previous, let displays = previous.layout.displays else { return scan }
+        var m = scan
+        m.layout.displays = displays
+        if m.layout.wallpaper == nil { m.layout.wallpaper = previous.layout.wallpaper }
+        return m
+    }
+
     /// Applies exclusions to a fresh scan. Returns the manifest to save and the
     /// exclusions to record (kept even for items not present now, so they stay
     /// unchecked if they come back).

@@ -115,6 +115,36 @@ private func manifest(dockAutohide: Bool = true, device: String = "test-mac", cr
         #expect(run.store.list().count == 2)
     }
 
+    @Test func keepsTheLastDisplaysWhenTheScanSeesNone() throws {
+        var before = manifest()
+        before.layout.displays = DisplayLayout(displays: [DisplayItem(id: "builtin", name: "Built-in display", builtin: true,
+                                                                      main: true, x: 0, y: 0, width: 1512, height: 982)])
+        before.layout.wallpaper = WallpaperLayout(pictures: [DesktopPicture(display: "builtin", path: "/System/Library/Desktop Pictures/x.heic")])
+        let asleep = manifest() // lid closed: no displays, no wallpaper
+        let kept = BackupRun.keepingLayout(asleep, from: before)
+        #expect(kept.layout.displays == before.layout.displays)
+        #expect(kept.layout.wallpaper == before.layout.wallpaper)
+        #expect(BackupRun.keepingLayout(asleep, from: nil) == asleep)
+
+        // A scan that sees displays always wins.
+        var awake = manifest()
+        awake.layout.displays = DisplayLayout(displays: [DisplayItem(id: "builtin", name: "Built-in display", builtin: true,
+                                                                     main: true, x: 0, y: 0, width: 1728, height: 1117)])
+        #expect(BackupRun.keepingLayout(awake, from: before) == awake)
+    }
+
+    @Test func previousManifestPrefersTheQueue() throws {
+        let nas = tempDir("nas"), queue = tempDir("queue")
+        defer { [nas, queue].forEach { try? FileManager.default.removeItem(at: $0) } }
+        try FileManager.default.createDirectory(at: nas, withIntermediateDirectories: true)
+        _ = try SnapshotStore(root: nas).save(manifest(dockAutohide: true), excluded: [], trigger: .manual, at: Samples.date)
+        let run = BackupRun(folder: nas, queue: queue, isDefaultFolder: false)
+        #expect(run.previousManifest(device: "test-mac")?.settings.first?.value == .bool(true))
+        _ = try SnapshotStore(root: queue).save(manifest(dockAutohide: false), excluded: [], trigger: .auto, at: Samples.date + 60)
+        #expect(run.previousManifest(device: "test-mac")?.settings.first?.value == .bool(false))
+        #expect(run.previousManifest(device: "other") == nil)
+    }
+
     @Test func flushSkipsQueuedSnapshotsThatMatchTheFolder() throws {
         let nas = tempDir("nas"), queue = tempDir("queue")
         defer { [nas, queue].forEach { try? FileManager.default.removeItem(at: $0) } }
