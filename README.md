@@ -296,6 +296,8 @@ cairn displays --from backup.yaml --apply
 # Automatic backups
 cairn auto-backup on --every 60
 cairn auto-backup status
+cairn nas on            # connect the backup folder's NAS share when it answers (also over a VPN)
+cairn nas connect       # connect it now
 
 # Encryption vault for Sensitive items (prompts without echo)
 cairn vault init            # shows the one-time recovery key
@@ -324,6 +326,9 @@ cairn export windows --out ~/Desktop    # or linux: a setup kit for a PC (from t
 
 cairn update            # is there a newer Cairn? (dry run)
 cairn update --apply    # download, check, and install it over this Cairn.app
+
+cairn cli status        # the app puts cairn on your PATH by itself (Settings ▸ Command Line)
+cairn cli remove        # take it off; `cairn cli install` puts it back
 ```
 
 While developing, use `swift run cairn …` and `swift run CairnApp`.

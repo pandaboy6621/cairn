@@ -9,6 +9,8 @@ struct SettingsView: View {
                 .tabItem { Label("Backups", systemImage: "externaldrive") }
             UpdateSettings()
                 .tabItem { Label("Updates", systemImage: "arrow.down.circle") }
+            CommandLineSettings()
+                .tabItem { Label("Command Line", systemImage: "terminal") }
         }
         .frame(width: 520)
     }
@@ -117,6 +119,73 @@ private struct BackupSettings: View {
         guard model.findBackupsAutomatically else { return "Restore only uses files you choose or drop on it." }
         let n = model.foundBackups.count
         return n == 0 ? "No backups in this folder yet." : "\(n) backup\(n == 1 ? "" : "s") found. The newest is offered on the Restore card."
+    }
+}
+
+/// The `cairn` command: on the PATH by itself, with a way to take it off.
+private struct CommandLineSettings: View {
+    @AppStorage(CLIInstaller.autoInstallKey) private var autoInstall = true
+    private let state = State(initialValue: CLIInstaller().state())
+    private let message = State(initialValue: String?.none)
+
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent("cairn command") {
+                    Text(summary).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+                HStack {
+                    Spacer()
+                    if case .installed(_, _, false) = state.wrappedValue {
+                        Button("Remove") { remove() }
+                    } else {
+                        Button("Install") { install() }.disabled(AppUpdater.installedApp() == nil)
+                    }
+                }
+                if let m = message.wrappedValue { Text(m).font(.callout).foregroundStyle(.secondary) }
+            }
+            Section {
+                Toggle("Keep the cairn command installed", isOn: $autoInstall)
+            } footer: {
+                Text(AppUpdater.installedApp() == nil
+                     ? "This copy of Cairn isn't in an Applications folder, so it doesn't install the command."
+                     : "When Cairn opens it adds cairn to your PATH, pointing at the copy inside this app so it updates with it. It uses ~/.local/bin (adding it to your shell's PATH if needed) or /usr/local/bin. No admin password.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private var summary: String {
+        switch state.wrappedValue {
+        case .notInstalled: return "Not installed"
+        case .installed(let link, _, let broken): return broken ? "\(BackupFolder.displayPath(link)) (app moved)" : BackupFolder.displayPath(link)
+        case .taken(let link): return "\(BackupFolder.displayPath(link)) belongs to something else"
+        }
+    }
+
+    private func install() {
+        guard let app = AppUpdater.installedApp() else { return }
+        do {
+            let done = try CLIInstaller().install(target: app.appendingPathComponent("Contents/MacOS/cairn"))
+            autoInstall = true
+            message.wrappedValue = done.addedPathTo == nil ? "Installed. Try `cairn --help` in Terminal."
+                : "Installed. Open a new Terminal window, then try `cairn --help`."
+        } catch {
+            message.wrappedValue = error.localizedDescription
+        }
+        state.wrappedValue = CLIInstaller().state()
+    }
+
+    private func remove() {
+        do {
+            try CLIInstaller().remove()
+            autoInstall = false
+            message.wrappedValue = "Removed."
+        } catch {
+            message.wrappedValue = error.localizedDescription
+        }
+        state.wrappedValue = CLIInstaller().state()
     }
 }
 

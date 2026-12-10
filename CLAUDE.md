@@ -95,6 +95,9 @@ Each category expands into individual items with their own checkboxes, a search 
 ## Snapshot clean-up
 - Optional limits (`SnapshotRetention`; settings `snapshotsKeep` and `snapshotsMaxMB`, shared by the app, `cairn` and the auto-backup agent). After a backup saves, `BackupRun` removes that device's oldest snapshots over the limit, never fewer than 3, never another device's; unused font copies go too, once a day old and only if every manifest reads. Off by default. `cairn snapshots --clean-up` is a dry run unless `--apply`.
 
+## Command line
+- The app puts `cairn` on the PATH by itself when it opens from an Applications folder (`CLIInstaller`; setting `installCLI`, Settings ▸ Command Line, `cairn cli install|remove|status`): a symlink to the bundled `cairn` in `~/.local/bin` (if the shell already uses it), else writable `/usr/local/bin`, else `~/.local/bin` plus one marked PATH line in the login file. Never overwrites a `cairn` that isn't Cairn's; repairs a link whose app moved; `remove` takes out the link and its PATH line.
+
 ## Updates
 - Cairn updates itself from this repo's GitHub Releases (`Updates`, `AppUpdater`, `UpdateController`; `cairn update [--apply]`). An update installs only if the zip matches the release's `.sha256`, unpacks to `Cairn.app` with bundle id `dev.cairn.Cairn` and the release's version, and passes `codesign --verify --deep --strict`; the swap is atomic. Only an app inside an Applications folder updates itself; dev builds only check. Unzip and verify go through `CommandPolicy.update`.
 

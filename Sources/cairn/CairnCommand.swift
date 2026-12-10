@@ -3,7 +3,7 @@ import CairnCore
 import Foundation
 
 #if os(macOS)
-private let commands: [ParsableCommand.Type] = [Scan.self, Diff.self, Backup.self, Snapshots.self, AutoBackup.self, NASCommand.self, Restore.self,
+private let commands: [ParsableCommand.Type] = [Scan.self, Diff.self, Backup.self, Snapshots.self, AutoBackup.self, NASCommand.self, CLICommand.self, Restore.self,
                                                 Dock.self, Displays.self, VaultCommand.self, SyncCommand.self, Export.self,
                                                 UpdateCommand.self]
 #else
@@ -417,6 +417,54 @@ struct AutoBackup: ParsableCommand {
             let folder = to.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) } ?? appBackupFolder()
             try agent.install(cairn: cairn, folder: folder, everyMinutes: every)
             print("Auto-backup is on: every \(every) minutes into \(BackupFolder.displayPath(folder)).")
+        }
+    }
+}
+#endif
+
+#if os(macOS)
+struct CLICommand: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "cli",
+        abstract: "Put the cairn command on your PATH, or take it off.",
+        discussion: """
+            `install` links cairn into ~/.local/bin (or /usr/local/bin) pointing at the cairn
+            inside Cairn.app, so it follows the app's updates, and adds ~/.local/bin to
+            your shell's PATH if needed. The app does this by itself when it opens from an
+            Applications folder, unless turned off in Settings.
+            """
+    )
+
+    enum Action: String, ExpressibleByArgument, CaseIterable { case install, remove, status }
+
+    @Argument(help: "install, remove, or status.")
+    var action: Action = .status
+
+    func run() throws {
+        let installer = CLIInstaller()
+        switch action {
+        case .status:
+            switch installer.state() {
+            case .notInstalled: print("The cairn command isn't on your PATH.")
+            case .installed(let link, let target, let broken):
+                print(broken ? "\(link.path) points at \(target), which is gone. Run `cairn cli install` from the app's copy."
+                             : "\(link.path) → \(target)")
+            case .taken(let link): print("\(link.path) is something else, so Cairn leaves it alone.")
+            }
+            print("Install by itself when the app opens: \(CLIInstaller.autoInstallEnabled ? "on" : "off")")
+        case .install:
+            guard let me = Bundle.main.executableURL?.resolvingSymlinksInPath(),
+                  CLIInstaller.isCairnApp(me.path) else {
+                throw ValidationError("Run this with the cairn inside Cairn.app, e.g. /Applications/Cairn.app/Contents/MacOS/cairn cli install.")
+            }
+            let done = try installer.install(target: me)
+            AppFolder.set(true, forKey: CLIInstaller.autoInstallKey)
+            print("Installed \(done.link.path) → \(me.path)")
+            if let file = done.addedPathTo { print("Added ~/.local/bin to PATH in \(BackupFolder.displayPath(file)). Open a new Terminal window to use it.") }
+        case .remove:
+            try installer.remove()
+            AppFolder.set(false, forKey: CLIInstaller.autoInstallKey)
+            print("Removed the cairn command. The app won't add it again unless you turn it on in Settings.")
         }
     }
 }

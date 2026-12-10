@@ -142,6 +142,11 @@ final class AppModel {
         }
         if !snapshotting {
             updates.start()
+            // Put `cairn` on the PATH (or repair it after the app moved), unless turned off.
+            let app = AppUpdater.installedApp()
+            Task.detached(priority: .utility) {
+                _ = CLIInstaller().autoInstall(app: app, enabled: CLIInstaller.autoInstallEnabled)
+            }
             softwareWatcher = SoftwareWatcher { [weak self] in self?.checkIn() }
             softwareWatcher?.start()
         }
