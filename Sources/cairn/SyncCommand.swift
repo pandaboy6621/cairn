@@ -12,8 +12,8 @@ struct SyncCommand: ParsableCommand {
         discussion: """
             Computers sync either through a shared folder (the backup folder, such as a NAS
             share) or directly over the local network (`cairn sync mode direct`). Either
-            way, each computer must be paired first: `cairn sync pair` finds computers on the
-            network and both show a code to compare, or type each other's ID
+            way, each computer must be paired first: `cairn sync pair` finds computers
+            on the network and both show a code to compare, or type each other's ID
             (`cairn sync id`, then `cairn sync pair <ID>` on the other computer).
             Each item is synced, kept on this computer only, or ignored: choose a preset
             (portable, everything, nothing), then change categories or single items.
