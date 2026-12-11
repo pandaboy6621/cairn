@@ -46,6 +46,8 @@ public enum BackupJob {
         switch result.connected {
         case .connected(let share): lines.append("\(stamp)Connected \(share).")
         case .failed(let share, let why): problems.append("Couldn't connect \(share): \(why)")
+        case .folderMissing(let share, let missing, let found):
+            problems.append(NASAutoMount.missingFolderMessage(share: share, folder: missing, lookAlikes: found))
         case .unreachable, .nothingToDo: break
         }
         for s in result.flushed { lines.append("\(stamp)Copied queued snapshot \(s.id) to \(BackupFolder.displayPath(folder))") }
@@ -56,7 +58,7 @@ public enum BackupJob {
                 lines.append("\(stamp)Removed \(result.pruned.removed.count) old snapshot\(result.pruned.removed.count == 1 ? "" : "s") to stay within the limit.")
             }
         case .queued(let s):
-            lines.append("\(stamp)\(BackupFolder.displayPath(folder)) is offline; queued snapshot \(s.id) until it's back.")
+            lines.append("\(stamp)\(BackupFolder.displayPath(folder)) isn't available; queued snapshot \(s.id) until it's back.")
         case .unchanged(let s):
             if !auto { lines.append("No changes since snapshot \(s.id).") }
         }

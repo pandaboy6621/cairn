@@ -73,6 +73,34 @@ public enum NASAutoMount {
         case unreachable(String)
         case connected(String)
         case failed(String, String)
+        /// The share is connected but the backup folder isn't on it: the folder was
+        /// renamed or moved. Carries the share, the folder and any look-alike folders
+        /// next to where it should be (a sync app's "Cairn_conflict (1)", say).
+        case folderMissing(String, URL, [String])
+    }
+
+    /// Folders next to `folder` whose names start with its name, like the copies or
+    /// renames a sync app leaves ("Cairn 2", "Cairn_2026-12-6_conflict (1)").
+    public static func lookAlikes(of folder: URL, fileManager: FileManager = .default) -> [String] {
+        let name = folder.lastPathComponent
+        let parent = folder.deletingLastPathComponent()
+        guard let names = try? fileManager.contentsOfDirectory(atPath: parent.path) else { return [] }
+        return names.filter { other in
+            guard other.hasPrefix(name), let next = other.dropFirst(name.count).first,
+                  !next.isLetter, !next.isNumber else { return false }
+            var isDir: ObjCBool = false
+            return fileManager.fileExists(atPath: parent.appendingPathComponent(other).path, isDirectory: &isDir) && isDir.boolValue
+        }.sorted()
+    }
+
+    /// What to tell the user when the folder is missing from a connected share.
+    public static func missingFolderMessage(share: String, folder: URL, lookAlikes: [String]) -> String {
+        var text = "\(share) is connected, but \(folder.path) isn't there. It may have been renamed or moved"
+        guard let first = lookAlikes.first else { return text + "." }
+        let shown = first.count > 60 ? String(first.prefix(60)) + "…" : first
+        text += ", perhaps by a sync app: found \"\(shown)\""
+        if lookAlikes.count > 1 { text += " and \(lookAlikes.count - 1) more" }
+        return text + " next to it. Rename it back to \(folder.lastPathComponent), or choose the new folder in Settings."
     }
 
     #if os(macOS)
@@ -101,7 +129,7 @@ public enum NASAutoMount {
         }
         switch result {
         case .success: return FileManager.default.fileExists(atPath: folder.path)
-            ? .connected(shown) : .failed(shown, "the share has no \(folder.lastPathComponent) folder")
+            ? .connected(shown) : .folderMissing(shown, folder, lookAlikes(of: folder))
         case .failure(let error): return .failed(shown, error.localizedDescription)
         }
     }

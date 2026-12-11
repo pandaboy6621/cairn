@@ -489,6 +489,12 @@ struct NASCommand: ParsableCommand {
     @Argument(help: "on, off, status, or connect.")
     var action: Action = .status
 
+    /// Prints a problem on stderr and exits 1, without the usage text a ValidationError adds.
+    private func fail(_ message: String) -> Never {
+        FileHandle.standardError.write(Data("Error: \(message)\n".utf8))
+        Foundation.exit(1)
+    }
+
     func run() throws {
         let folder = appBackupFolder()
         let share = NASAutoMount.share(for: folder, remembered: NASAutoMount.remembered, syncFolder: SyncLocal().folder())
@@ -514,9 +520,11 @@ struct NASCommand: ParsableCommand {
                 print(FileManager.default.fileExists(atPath: folder.path)
                       ? "\(BackupFolder.displayPath(folder)) is already available."
                       : "Cairn doesn't know which share \(BackupFolder.displayPath(folder)) is on yet.")
-            case .unreachable(let s): throw ValidationError("\(s) isn't answering. Are you on its network or VPN?")
+            case .unreachable(let s): fail("\(s) isn't answering. Are you on its network or VPN?")
             case .connected(let s): print("Connected \(s).")
-            case .failed(let s, let why): throw ValidationError("Couldn't connect \(s): \(why)")
+            case .failed(let s, let why): fail("Couldn't connect \(s): \(why)")
+            case .folderMissing(let s, let missing, let found):
+                fail(NASAutoMount.missingFolderMessage(share: s, folder: missing, lookAlikes: found))
             }
         }
     }

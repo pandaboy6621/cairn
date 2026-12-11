@@ -65,3 +65,27 @@ import Testing
         #expect(r.connected == .unreachable("smb://nas.example/Home"))
     }
 }
+
+@Suite struct MissingBackupFolderTests {
+    @Test func findsFoldersASyncAppRenamed() throws {
+        let fm = FileManager.default
+        let parent = fm.temporaryDirectory.appendingPathComponent("cairn-lookalike-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: parent) }
+        for name in ["Cairn_2026-12-6_conflict (1)", "Cairn 2", "Cairnstuff", "Cairn2", "cairn-revert", "Other"] {
+            try fm.createDirectory(at: parent.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        fm.createFile(atPath: parent.appendingPathComponent("Cairn.txt").path, contents: Data())
+        let found = NASAutoMount.lookAlikes(of: parent.appendingPathComponent("Cairn"))
+        #expect(found == ["Cairn 2", "Cairn_2026-12-6_conflict (1)"])
+    }
+
+    @Test func saysTheFolderIsMissingNotTheShare() {
+        let folder = URL(fileURLWithPath: "/Volumes/Home/Backups/Cairn")
+        let plain = NASAutoMount.missingFolderMessage(share: "smb://nas.example/Home", folder: folder, lookAlikes: [])
+        #expect(plain == "smb://nas.example/Home is connected, but /Volumes/Home/Backups/Cairn isn't there. It may have been renamed or moved.")
+        let long = "Cairn" + String(repeating: "_2026-12-6_conflict (1)", count: 5)
+        let hinted = NASAutoMount.missingFolderMessage(share: "smb://nas.example/Home", folder: folder, lookAlikes: [long, "Cairn 2"])
+        #expect(hinted.contains("perhaps by a sync app: found \"\(long.prefix(60))…\" and 1 more next to it."))
+        #expect(hinted.hasSuffix("Rename it back to Cairn, or choose the new folder in Settings."))
+    }
+}
