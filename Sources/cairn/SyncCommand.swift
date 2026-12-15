@@ -66,14 +66,14 @@ struct SyncCommand: ParsableCommand {
 
     #if os(macOS)
     /// Other computers running Cairn on the network, found within `seconds`.
-    static func discover(seconds: Double, device: String) async -> [(SyncPeer, NWEndpoint)] {
+    static func discover(seconds: Double, device: String) async -> [(SyncPeer, NWEndpoint, NWInterface?)] {
         let found = FoundPeers()
         let bonjour = SyncBonjour { peers in found.set(peers) }
         bonjour.start(device: device, osVersion: "", groupTag: nil, deviceID: nil, announce: false)
         try? await Task.sleep(for: .seconds(seconds))
         let peers = found.get()
         defer { bonjour.stop() }
-        return peers.compactMap { p in bonjour.endpoint(for: p).map { (p, $0) } }
+        return peers.compactMap { p in bonjour.endpoint(for: p).map { (p, $0, bonjour.cable(for: p)) } }
     }
 
     static func context(_ options: Options, device: Device) throws -> DirectSyncContext {
@@ -213,11 +213,11 @@ struct SyncCommand: ParsableCommand {
                 let trust = options.local.trust()
                 let context = try SyncCommand.context(options, device: p.scan.device)
                 let online = await SyncCommand.discover(seconds: 3, device: p.scan.device.name)
-                    .filter { peer, _ in peer.deviceID.map(trust.isTrusted) ?? false }
+                    .filter { peer, _, _ in peer.deviceID.map(trust.isTrusted) ?? false }
                 if online.isEmpty { print("No paired computers found on the network right now.") }
-                for (peer, endpoint) in online {
+                for (peer, endpoint, cable) in online {
                     do {
-                        let n = try await DirectSyncClient.sync(endpoint, context: context)
+                        let n = try await DirectSyncClient.sync(endpoint, via: cable, context: context)
                         print("Synced with \(peer.device)\(n > 0 ? " (\(n) computer\(n == 1 ? "" : "s") updated)" : "").")
                     } catch {
                         stderr("\(peer.device): \(error.localizedDescription)")
@@ -607,18 +607,18 @@ struct SyncCommand: ParsableCommand {
             let found = await SyncCommand.discover(seconds: 4, device: scan.device.name)
             guard let to else {
                 if found.isEmpty { print("None found. Is Cairn open with sync on, on the other computer? Or pair by ID.") }
-                for (p, _) in found {
+                for (p, _, cable) in found {
                     let paired = p.deviceID.map(local.trust().isTrusted) ?? false
-                    print("  \(p.device)  macOS \(p.osVersion)\(p.deviceID.map { "  [\($0.short)…]" } ?? "")\(paired ? "  paired" : p.accepts ? "" : "  (not accepting)")")
+                    print("  \(p.device)  macOS \(p.osVersion)\(p.deviceID.map { "  [\($0.short)…]" } ?? "")\(paired ? "  paired" : p.accepts ? "" : "  (not accepting)")\(cable != nil ? "  (Thunderbolt cable)" : "")")
                 }
                 if !found.isEmpty { print("Pair with `cairn sync pair --to <name>`.") }
                 return
             }
-            guard let (peer, endpoint) = found.first(where: { $0.0.device.localizedCaseInsensitiveCompare(to) == .orderedSame }) else {
+            guard let (peer, endpoint, cable) = found.first(where: { $0.0.device.localizedCaseInsensitiveCompare(to) == .orderedSame }) else {
                 throw ValidationError("No computer called \(to) found on the network.")
             }
             let context = try SyncCommand.context(options, device: scan.device)
-            let device = try await DirectSyncClient.pair(endpoint, expected: peer.deviceID, context: context) { code in
+            let device = try await DirectSyncClient.pair(endpoint, via: cable, expected: peer.deviceID, context: context) { code in
                 print("Code: \(code)")
                 print("Check that \(peer.device) shows the same code, and accept there. Waiting…")
             }

@@ -290,9 +290,9 @@ final class SyncFlow {
         let run = SyncRun(store: SyncStore(root: root, me: identity?.deviceID), device: scan.device, identity: identity, trusted: trust.ids)
         let direct = mode == .direct
         let context = directContext()
-        let online: [(SyncPeer, NWEndpoint)] = direct ? peers.compactMap { p in
+        let online: [(SyncPeer, NWEndpoint, NWInterface?)] = direct ? peers.compactMap { p in
             guard let id = p.deviceID, trust.isTrusted(id), let e = bonjour.endpoint(for: p) else { return nil }
-            return (p, e)
+            return (p, e, bonjour.cable(for: p))
         } : []
         Task {
             let result = await Task.detached(priority: .userInitiated) { () -> Result<(SyncPlan, [String]), Error> in
@@ -301,8 +301,8 @@ final class SyncFlow {
                 do {
                     try run.publish(run.plan(local: scan, secrets: secrets))
                     if let context {
-                        for (peer, endpoint) in online {
-                            do { try await DirectSyncClient.sync(endpoint, context: context) }
+                        for (peer, endpoint, cable) in online {
+                            do { try await DirectSyncClient.sync(endpoint, via: cable, context: context) }
                             catch { notes.append("\(peer.device): \(error.localizedDescription)") }
                         }
                     }
@@ -461,9 +461,10 @@ final class SyncFlow {
         }
         pairing = Pairing(peer: peer.device, stage: .connecting)
         let expected = peer.deviceID
+        let cable = bonjour.cable(for: peer)
         Task {
             do {
-                _ = try await DirectSyncClient.pair(endpoint, expected: expected, context: context) { code in
+                _ = try await DirectSyncClient.pair(endpoint, via: cable, expected: expected, context: context) { code in
                     Task { @MainActor in self.pairing?.stage = .waiting(code: code) }
                 }
                 pairing?.stage = .done

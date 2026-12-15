@@ -71,12 +71,19 @@ public final class SyncBonjour: @unchecked Sendable {
     private let onChange: @Sendable ([SyncPeer]) -> Void
     private var ownService: String?
     private var endpoints: [String: NWEndpoint] = [:]
+    private var cables: [String: NWInterface] = [:]
     private let lock = NSLock()
 
     /// Where to connect to a found Mac.
     public func endpoint(for peer: SyncPeer) -> NWEndpoint? {
         lock.lock(); defer { lock.unlock() }
         return endpoints[peer.service]
+    }
+
+    /// The Thunderbolt cable a found computer is also reachable over, if any.
+    public func cable(for peer: SyncPeer) -> NWInterface? {
+        lock.lock(); defer { lock.unlock() }
+        return cables[peer.service]
     }
 
     /// The Bonjour service name this Mac announces.
@@ -112,14 +119,18 @@ public final class SyncBonjour: @unchecked Sendable {
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             guard let self else { return }
             var found: [String: NWEndpoint] = [:]
+            var cables: [String: NWInterface] = [:]
             let peers = results.compactMap { r -> SyncPeer? in
                 guard case .service(let service, _, _, _) = r.endpoint, service != self.ownService,
                       case .bonjour(let record) = r.metadata else { return nil }
                 found[service] = r.endpoint
+                if let name = CableLink.cable(among: r.interfaces.map(\.name)) {
+                    cables[service] = r.interfaces.first { $0.name == name }
+                }
                 return SyncPeer(service: service, txt: record.dictionary)
             }
             .sorted { $0.device.localizedCaseInsensitiveCompare($1.device) == .orderedAscending }
-            self.lock.lock(); self.endpoints = found; self.lock.unlock()
+            self.lock.lock(); self.endpoints = found; self.cables = cables; self.lock.unlock()
             let onChange = self.onChange
             DispatchQueue.main.async { onChange(peers) }
         }

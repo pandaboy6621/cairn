@@ -308,6 +308,7 @@ cairn vault secrets --name "Home"       # save one (macOS asks to approve Keycha
 cairn vault remember                     # keep the vault key in this Mac's Keychain (forget undoes)
 
 cairn sync mode direct                   # or folder (through the backup folder / NAS, the default)
+                                         # direct sync tries a Thunderbolt/USB4 cable between the two first
 cairn sync folder --connect smb://nas.local/Backups Cairn  # sync through a folder on a NAS share (or any path)
 cairn sync on                            # preset: portable (default), everything, or nothing
 cairn sync id                            # this Mac's device ID

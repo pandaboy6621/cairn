@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using Cairn.Core;
 using Windows.Devices.Enumeration;
@@ -9,8 +10,8 @@ using Windows.Networking.Sockets;
 
 namespace Cairn.App;
 
-/// A computer found on the network, and where to reach it.
-sealed record NearbyComputer(SyncPeer Peer, string Address, int Port);
+/// A computer found on the network, and where to reach it (every address it announced).
+sealed record NearbyComputer(SyncPeer Peer, IReadOnlyList<string> Addresses, int Port);
 
 /// Finds other computers running Cairn (DNS-SD `_cairn._tcp`, what the Mac app calls
 /// Bonjour), announces this PC, and answers pairing and sync connections. Windows asks
@@ -95,17 +96,49 @@ sealed class Nearby : IDisposable
         var txt = (props.TryGetValue("System.Devices.Dnssd.TextAttributes", out var t) ? t as string[] : null) ?? Array.Empty<string>();
         if (name is null || addresses is not { Length: > 0 } || port == 0) return null;
         var pairs = txt.Select(x => x.Split('=', 2)).Where(x => x.Length == 2).GroupBy(x => x[0]).ToDictionary(g => g.Key, g => g.First()[1]);
-        // IPv4 first: link-local IPv6 needs a scope that the address string may not carry.
-        var address = addresses.OrderBy(x => x.Contains(':') ? 1 : 0).First();
-        return SyncPeer.From(name, pairs) is { } peer ? new NearbyComputer(peer, address, port) : null;
+        return SyncPeer.From(name, pairs) is { } peer ? new NearbyComputer(peer, addresses, port) : null;
     }
 
-    /// A connection to a found computer, for pairing or syncing.
+    /// A connection to a found computer, for pairing or syncing: over a Thunderbolt or
+    /// USB4 cable first if both are on one, then its other addresses.
     public static async Task<Stream> Connect(NearbyComputer c, CancellationToken ct)
     {
-        var tcp = new TcpClient(c.Address.Contains(':') ? AddressFamily.InterNetworkV6 : AddressFamily.InterNetwork);
-        await tcp.ConnectAsync(IPAddress.Parse(c.Address), c.Port, ct);
-        return new OwnedStream(tcp);
+        var order = CableLink.Order(c.Addresses, CableNetworks());
+        if (order.Count == 0) throw new DirectSyncException("It didn't announce an address this PC can reach.");
+        Exception? last = null;
+        for (var i = 0; i < order.Count; i++)
+        {
+            var address = IPAddress.Parse(order[i]);
+            var tcp = new TcpClient(address.AddressFamily);
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            // Each address but the last gets a few seconds, so a dead one doesn't stall the rest.
+            if (i < order.Count - 1) attempt.CancelAfter(TimeSpan.FromSeconds(5));
+            try
+            {
+                await tcp.ConnectAsync(address, c.Port, attempt.Token);
+                return new OwnedStream(tcp);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                tcp.Dispose();
+                last = e;
+            }
+        }
+        throw last ?? new DirectSyncException("Couldn't connect.");
+    }
+
+    /// The IPv4 networks of this PC's Thunderbolt and USB4 networking adapters that are up.
+    static List<(IPAddress Address, int PrefixLength)> CableNetworks()
+    {
+        try
+        {
+            return NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up && CableLink.IsCableAdapter(n.Description))
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+                .Where(u => u.Address.AddressFamily == AddressFamily.InterNetwork)
+                .Select(u => (u.Address, u.PrefixLength)).ToList();
+        }
+        catch (NetworkInformationException) { return new(); }
     }
 
     public void Stop()

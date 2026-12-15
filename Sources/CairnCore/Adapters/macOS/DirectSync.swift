@@ -288,9 +288,10 @@ public enum DirectSyncClient {
     /// Pairs with the Mac at `endpoint`: both show `code` (passed to `showCode`
     /// as soon as it's known) and the other Mac's user accepts. Returns the new
     /// paired Mac. `expected` is the device ID it announced, if known.
-    public static func pair(_ endpoint: NWEndpoint, expected: DeviceID?, context: DirectSyncContext,
+    /// `cable` is a Thunderbolt link to it (`SyncBonjour.cable(for:)`), tried first.
+    public static func pair(_ endpoint: NWEndpoint, via cable: NWInterface? = nil, expected: DeviceID?, context: DirectSyncContext,
                             showCode: @escaping @Sendable (String) -> Void) async throws -> TrustedDevice {
-        let (session, result) = try await connect(endpoint, intent: .pair, context: context)
+        let (session, result) = try await connect(endpoint, via: cable, intent: .pair, context: context)
         defer { session.framed.cancel() }
         if let expected, expected != result.peerID { throw DirectSyncError.wrongMac(expected: expected, got: result.peerID) }
         showCode(result.code)
@@ -305,8 +306,8 @@ public enum DirectSyncClient {
     /// Syncs with a paired Mac: sends this Mac's setups and takes theirs.
     /// Returns how many Macs' files changed here.
     @discardableResult
-    public static func sync(_ endpoint: NWEndpoint, context: DirectSyncContext) async throws -> Int {
-        let (session, result) = try await connect(endpoint, intent: .sync, context: context)
+    public static func sync(_ endpoint: NWEndpoint, via cable: NWInterface? = nil, context: DirectSyncContext) async throws -> Int {
+        let (session, result) = try await connect(endpoint, via: cable, intent: .sync, context: context)
         defer { session.framed.cancel() }
         var trust = context.local.trust()
         guard trust.admit(result.peerID, publicKey: result.peerPublicKey, name: result.peerName) else { throw DirectSyncError.notPaired }
@@ -315,11 +316,10 @@ public enum DirectSyncClient {
         return try await finish(session, status: status, context: context)
     }
 
-    private static func connect(_ endpoint: NWEndpoint, intent: PairingIntent, context: DirectSyncContext)
+    private static func connect(_ endpoint: NWEndpoint, via cable: NWInterface?, intent: PairingIntent, context: DirectSyncContext)
         async throws -> (SecureSession, HandshakeResult) {
-        let framed = FramedConnection(NWConnection(to: endpoint, using: .tcp))
+        let framed = try await open(endpoint, via: cable)
         do {
-            try await withTimeout(15) { try await framed.start() }
             let initiator = HandshakeInitiator(identity: context.identity, name: context.name, intent: intent)
             let result: HandshakeResult = try await withTimeout(15) {
                 try await framed.send(initiator.start())
@@ -329,6 +329,30 @@ public enum DirectSyncClient {
                 return initiator.result!
             }
             return (SecureSession(framed, result), result)
+        } catch {
+            framed.cancel()
+            throw error
+        }
+    }
+
+    /// A connection over the cable if there is one and it answers within a few
+    /// seconds, else over whatever network both are on.
+    private static func open(_ endpoint: NWEndpoint, via cable: NWInterface?) async throws -> FramedConnection {
+        if let cable {
+            let parameters = NWParameters.tcp
+            parameters.requiredInterface = cable
+            let framed = FramedConnection(NWConnection(to: endpoint, using: parameters))
+            do {
+                try await withTimeout(5) { try await framed.start() }
+                return framed
+            } catch {
+                framed.cancel()
+            }
+        }
+        let framed = FramedConnection(NWConnection(to: endpoint, using: .tcp))
+        do {
+            try await withTimeout(15) { try await framed.start() }
+            return framed
         } catch {
             framed.cancel()
             throw error
