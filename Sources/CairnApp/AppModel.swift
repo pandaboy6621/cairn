@@ -46,6 +46,8 @@ final class AppModel {
     var isScanning = false
     var scanProgress: SetupScanner.Progress?
     var warnings: [String] = []
+    /// The status bar's warnings popover is open.
+    var showingWarnings = false
     var lastScan: Date?
     var statusMessage: String?
     var errorMessage: String?

@@ -707,9 +707,16 @@ private struct StatusBar: View {
                 Text("Scanned at \(lastScan.formatted(date: .omitted, time: .shortened))")
             }
             if !model.warnings.isEmpty {
-                Label("\(model.warnings.count) warning\(model.warnings.count == 1 ? "" : "s")", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                    .help(model.warnings.joined(separator: "\n"))
+                Button { model.showingWarnings.toggle() } label: {
+                    Label("\(model.warnings.count) warning\(model.warnings.count == 1 ? "" : "s")", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Show what the last scan skipped")
+                .popover(isPresented: Binding(get: { model.showingWarnings }, set: { model.showingWarnings = $0 }), arrowEdge: .top) {
+                    WarningsList(warnings: model.warnings)
+                }
             }
             Spacer()
             if let status = model.statusMessage {
@@ -732,5 +739,71 @@ extension CheckState {
         case .mixed: return "minus.square.fill"
         case .off: return "square"
         }
+    }
+}
+
+/// The last scan's warnings, grouped by the scanner that wrote them
+/// ("defaults: skipped …" goes under "defaults").
+private struct WarningsList: View {
+    let warnings: [String]
+
+    private var groups: [(source: String, messages: [String])] {
+        var order: [String] = []
+        var bySource: [String: [String]] = [:]
+        for warning in warnings {
+            let (source, message) = Self.split(warning)
+            if bySource[source] == nil { order.append(source) }
+            bySource[source, default: []].append(message)
+        }
+        return order.map { ($0, bySource[$0]!) }
+    }
+
+    static func split(_ warning: String) -> (String, String) {
+        guard let colon = warning.firstIndex(of: ":") else { return ("Other", warning) }
+        let source = warning[..<colon].trimmingCharacters(in: .whitespaces)
+        guard !source.isEmpty, source.count <= 20, !source.contains(" ") else { return ("Other", warning) }
+        return (source, warning[warning.index(after: colon)...].trimmingCharacters(in: .whitespaces))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Label("Scan warnings", systemImage: "exclamationmark.triangle.fill")
+                    .font(.headline)
+                    .foregroundStyle(.orange)
+                Spacer()
+                Button("Copy All") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(warnings.joined(separator: "\n"), forType: .string)
+                }
+                .controlSize(.small)
+            }
+            .padding(12)
+            Text("These were left out of the backup. The rest of the scan finished normally.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(groups, id: \.source) { group in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(group.source) (\(group.messages.count))")
+                                .font(.subheadline.weight(.semibold))
+                            ForEach(Array(group.messages.enumerated()), id: \.offset) { _, message in
+                                Text(message)
+                                    .font(.callout.monospaced())
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                }
+                .padding(12)
+            }
+        }
+        // A ScrollView has no natural height in a popover, so estimate one.
+        .frame(width: 480, height: min(420, CGFloat(110 + groups.count * 28 + warnings.count * 22)))
     }
 }
