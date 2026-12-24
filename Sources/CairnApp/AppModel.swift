@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 enum SidebarItem: Hashable {
     case home
     case sync
+    case history
     case category(ChecklistCategory)
 
     var category: ChecklistCategory? {
@@ -46,8 +47,16 @@ final class AppModel {
     var isScanning = false
     var scanProgress: SetupScanner.Progress?
     var warnings: [String] = []
-    /// The status bar's warnings popover is open.
-    var showingWarnings = false
+    /// Whether backups are reaching the backup folder.
+    var health: BackupHealth?
+    /// Everything worth telling the user, most important first.
+    var notices: [Notice] {
+        ((health?.notices() ?? []) + ScanNotices.explain(warnings)).sorted { $0.level > $1.level }
+    }
+    /// The status bar's notices popover is open.
+    var showingNotices = false
+    /// Past backups and what changed in each.
+    let history = HistoryModel()
     var lastScan: Date?
     var statusMessage: String?
     var errorMessage: String?
@@ -64,6 +73,8 @@ final class AppModel {
         didSet {
             defaults.set(backupFolder.path, forKey: "backupFolder")
             refreshFoundBackups()
+            refreshHealth()
+            history.reload(self)
             // A different folder has a different vault (or none).
             vault.folderChanged(self)
             // Keep automatic backups going to the same folder.
@@ -118,17 +129,19 @@ final class AppModel {
     init() {
         let stored = UserDefaults.standard
         autoBackupMinutes = stored.object(forKey: "autoBackupMinutes") as? Int ?? AutoBackupAgent.defaultMinutes
-        backupFolder = stored.string(forKey: "backupFolder").map { URL(fileURLWithPath: $0, isDirectory: true) }
+        var folder = stored.string(forKey: "backupFolder").map { URL(fileURLWithPath: $0, isDirectory: true) }
             ?? BackupFolder.defaultURL
+        #if DEBUG
+        // Snapshot runs use a scratch folder instead of the real one. Set once: a second
+        // assignment runs didSet, which reinstalls the auto-backup agent.
+        if let path = ProcessInfo.processInfo.environment["CAIRN_SNAPSHOT_BACKUP_FOLDER"] {
+            folder = URL(fileURLWithPath: path, isDirectory: true)
+        }
+        #endif
+        backupFolder = folder
         askWhereToSave = stored.bool(forKey: "askWhereToSave")
         showInMenuBar = Self.showsMenuBarIcon
         findBackupsAutomatically = stored.object(forKey: "findBackupsAutomatically") as? Bool ?? true
-        #if DEBUG
-        // Snapshot runs use a scratch folder instead of the real one (didSet doesn't run in init).
-        if let path = ProcessInfo.processInfo.environment["CAIRN_SNAPSHOT_BACKUP_FOLDER"] {
-            backupFolder = URL(fileURLWithPath: path, isDirectory: true)
-        }
-        #endif
         AppModel.current = self
         SyncNotifier.shared.setUp()
         SyncNotifier.shared.handle = { [weak self] kind, id, action in self?.answer(kind, id: id, action: action) }
@@ -151,6 +164,9 @@ final class AppModel {
             }
             softwareWatcher = SoftwareWatcher { [weak self] in self?.checkIn() }
             softwareWatcher?.start()
+            healthTimer = Timer.scheduledTimer(withTimeInterval: 30 * 60, repeats: true) { _ in
+                Task { @MainActor in AppModel.current?.refreshHealth() }
+            }
         }
         lastBackupDate = defaults.object(forKey: "lastBackupDate") as? Date
         lastBackupName = defaults.string(forKey: "lastBackupName")
@@ -270,11 +286,14 @@ final class AppModel {
         Task {
             let folder = backupFolder
             let (report, excluded) = await Task.detached(priority: .userInitiated) {
+                // The NAS first: saved secrets and the last backup's selection are on it.
+                var run = BackupRun(folder: folder)
+                run.connectFirst()
                 let report = SetupScanner().scan { progress in
                     Task { @MainActor in AppModel.current?.scanProgress = progress }
                 }
                 // Start from what was unchecked in the last backup.
-                return (report, BackupRun(folder: folder).previousExclusions(device: report.manifest.device.name))
+                return (report, run.previousExclusions(device: report.manifest.device.name))
             }.value
             var list = Checklist(manifest: report.manifest)
             vault.reloadCaptured(folder: folder, device: report.manifest.device.name)
@@ -286,6 +305,7 @@ final class AppModel {
             checklist = list
             sync.load(device: report.manifest.device, folder: folder, scan: report.manifest)
             warnings = report.warnings
+            refreshHealth()
             lastScan = Date()
             isScanning = false
             scanProgress = nil
@@ -327,6 +347,31 @@ final class AppModel {
             self.backUp(into: self.backupFolder) { self.isQuickBackingUp = false }
         }
     }
+
+    // MARK: Backup health
+
+    @ObservationIgnored private var healthTimer: Timer?
+
+    /// Checks that backups are arriving, and says so once if they aren't.
+    func refreshHealth() {
+        let folder = backupFolder
+        autoBackup = AutoBackupAgent().status
+        let auto = autoBackup
+        Task {
+            let found = await Task.detached(priority: .utility) {
+                BackupHealth.check(BackupRun(folder: folder), device: SetupScanner().device().name,
+                                   automatic: auto != nil, tool: auto?.cairn)
+            }.value
+            guard folder == backupFolder else { return }
+            health = found
+            let warnings = found.notices().filter { $0.level == .warning }
+            let told = Set(defaults.stringArray(forKey: Self.toldKey) ?? [])
+            for w in warnings where !told.contains(w.id) { SyncNotifier.shared.alert(w.title, w.detail) }
+            // Fixed problems are forgotten, so they're announced if they come back.
+            if told != Set(warnings.map(\.id)) { defaults.set(warnings.map(\.id), forKey: Self.toldKey) }
+        }
+    }
+    private static let toldKey = "healthNotified"
 
     // MARK: Checklist
 
@@ -373,6 +418,31 @@ final class AppModel {
     /// Saves a snapshot in `folder` if anything changed (used by Back Up Now and by
     /// dropping a folder). An offline NAS share queues it on this Mac instead.
     func backUp(into folder: URL, done: (@MainActor () -> Void)? = nil) {
+        guard checklist != nil else { done?(); return }
+        Task {
+            // The scan may be hours old, or from before the NAS was connected.
+            let device = checklist?.source.device.name ?? ""
+            let (secrets, hasVault, exclusions) = await Task.detached(priority: .userInitiated) {
+                var run = BackupRun(folder: folder)
+                run.connectFirst()
+                return (Set(VaultStore.readSecrets(in: folder, device: device).secrets.keys), VaultStore.exists(in: folder),
+                        run.previousExclusions(device: device))
+            }.value
+            if hasVault, folder.standardizedFileURL == backupFolder.standardizedFileURL, var list = checklist {
+                let new = secrets.subtracting(vault.captured)
+                if !list.sensitiveUnlocked || !new.isEmpty {
+                    list.setSensitiveUnlocked(true)
+                    list.checkCaptured(new)
+                    for id in exclusions where new.contains(Checklist.ref(sensitiveID: id)) { list.setChecked(id, false) }
+                    checklist = list
+                    vault.captured = secrets
+                }
+            }
+            save(into: folder, done: done)
+        }
+    }
+
+    private func save(into folder: URL, done: (@MainActor () -> Void)?) {
         guard let checklist else { done?(); return }
         let ids = Set(checklist.items.map(\.id))
         // Sensitive items without a saved secret aren't a choice the user made yet.
@@ -403,6 +473,8 @@ final class AppModel {
                 }
                 if !run.flushed.isEmpty { statusMessage! += " Copied \(run.flushed.count) queued snapshot\(run.flushed.count == 1 ? "" : "s") too." }
                 refreshFoundBackups()
+                refreshHealth()
+                history.reload(self)
                 // Backing up is a good moment to share this Mac's changes.
                 if sync.isOn, folder.standardizedFileURL == backupFolder.standardizedFileURL { sync.syncNow(scan: checklist.source) }
             }

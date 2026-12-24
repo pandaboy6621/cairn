@@ -29,6 +29,26 @@ public struct DefaultAppHandler: Equatable, Hashable, Sendable {
     static let roles = ["LSHandlerRoleAll": "all", "LSHandlerRoleViewer": "viewer",
                         "LSHandlerRoleEditor": "editor", "LSHandlerRoleShell": "shell"]
 
+    /// An `LSHandlers` value without its "last modified" stamps, in a fixed order: apps
+    /// register again whenever they open, which isn't a change to the setup.
+    public static func stable(_ value: SettingValue) -> SettingValue {
+        guard case .array(let entries) = value else { return value }
+        func name(_ v: SettingValue) -> String {
+            guard case .dict(let e) = v else { return "" }
+            for key in ["LSHandlerContentType", "LSHandlerURLScheme", "LSHandlerContentTag"] {
+                if case .string(let s)? = e[key] { return "\(key) \(s)" }
+            }
+            return ""
+        }
+        let cleaned = entries.map { entry -> SettingValue in
+            guard case .dict(var e) = entry else { return entry }
+            e["LSHandlerModificationDate"] = nil
+            return .dict(e)
+        }
+        // Entries with the same name keep their order.
+        return .array(cleaned.enumerated().sorted { (name($0.element), $0.offset) < (name($1.element), $1.offset) }.map(\.element))
+    }
+
     /// The handlers in an `LSHandlers` value. Entries naming no app (`-`) are skipped.
     public static func parse(_ value: SettingValue) -> [DefaultAppHandler] {
         guard case .array(let entries) = value else { return [] }

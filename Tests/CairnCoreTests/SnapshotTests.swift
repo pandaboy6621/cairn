@@ -121,16 +121,16 @@ private func manifest(dockAutohide: Bool = true, device: String = "test-mac", cr
                                                                       main: true, x: 0, y: 0, width: 1512, height: 982)])
         before.layout.wallpaper = WallpaperLayout(pictures: [DesktopPicture(display: "builtin", path: "/System/Library/Desktop Pictures/x.heic")])
         let asleep = manifest() // lid closed: no displays, no wallpaper
-        let kept = BackupRun.keepingLayout(asleep, from: before)
+        let kept = BackupRun.keepingUnseen(asleep, from: before)
         #expect(kept.layout.displays == before.layout.displays)
         #expect(kept.layout.wallpaper == before.layout.wallpaper)
-        #expect(BackupRun.keepingLayout(asleep, from: nil) == asleep)
+        #expect(BackupRun.keepingUnseen(asleep, from: nil) == asleep)
 
         // A scan that sees displays always wins.
         var awake = manifest()
         awake.layout.displays = DisplayLayout(displays: [DisplayItem(id: "builtin", name: "Built-in display", builtin: true,
                                                                      main: true, x: 0, y: 0, width: 1728, height: 1117)])
-        #expect(BackupRun.keepingLayout(awake, from: before) == awake)
+        #expect(BackupRun.keepingUnseen(awake, from: before) == awake)
     }
 
     @Test func previousManifestPrefersTheQueue() throws {

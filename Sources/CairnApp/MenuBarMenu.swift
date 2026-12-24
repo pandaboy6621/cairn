@@ -9,6 +9,7 @@ struct MenuBarMenu: View {
 
     var body: some View {
         Text(lastBackupLine)
+        ForEach(model.health?.notices().filter { $0.level == .warning } ?? []) { Text("⚠︎ \($0.title)") }
         if let error = model.errorMessage {
             Text("⚠︎ \(error)")
         } else if let status = model.statusMessage, !model.isQuickBackingUp {

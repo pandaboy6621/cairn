@@ -31,9 +31,11 @@ public enum BackupJob {
     }
 
     public static func run(folder: URL, auto: Bool, force: Bool = false, now: Date = Date()) throws -> Result {
-        let backup = BackupRun(folder: folder)
+        var backup = BackupRun(folder: folder)
+        backup.connectFirst()
         let report = SetupScanner().scan()
-        let scan = BackupRun.keepingLayout(report.manifest, from: backup.previousManifest(device: report.manifest.device.name))
+        let scan = BackupRun.keepingUnseen(report.manifest, from: backup.previousManifest(device: report.manifest.device.name),
+                                           offline: !backup.folderIsAvailable())
         let previous = backup.previousExclusions(device: scan.device.name)
         let captured = Set(VaultStore.readSecrets(in: folder, device: scan.device.name).secrets.keys)
         let (manifest, excluded) = BackupRun.select(scan, excluding: previous,

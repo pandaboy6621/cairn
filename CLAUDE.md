@@ -87,6 +87,9 @@ Each category expands into individual items with their own checkboxes, a search 
 - NAS: treat it as a mounted path. Handle it being offline (queue and retry, never block the UI).
 - Optional NAS auto-connect (`NASAutoMount`; setting `autoMountNAS`, `cairn nas on|off|status|connect`): when the backup folder is missing, a backup checks the remembered share's file-sharing port (works over a VPN) and mounts it through NetFS with no UI, using the Keychain password.
 
+- A backup connects the NAS before it reads anything (`BackupRun.connectFirst`): saved secrets and the last selection live there. What a background scan can't see (displays when asleep or undocked, Wi-Fi just after waking, shares while offline) is kept from the last snapshot (`BackupRun.keepingUnseen`), so automatic backups don't flip-flop. `Queue/last` on this computer remembers the last snapshot's manifest and selection for offline runs.
+- `BackupHealth` (`cairn health`, Home page, menu bar, one notification per problem) says when the folder is missing or renamed, backups have waited over a day, or the agent's tool is gone. Messages for the user are `Notice`s in plain words: `note` for what's normal, `warning` only for what needs fixing. New scanner warnings need a case in `ScanNotices`.
+
 ## Sync (later milestone, not v1)
 - Device groups with per-item scope: synced, this device only, ignored.
 - Installs and removals: a watcher (Applications folders, Homebrew Cellar/Caskroom) triggers a quick brew/mas rescan. An app or package installed or removed here is held (not published) until the user picks "add to/remove from other Macs" or "this Mac only". Other Macs get a notification per change when they check in (every 15 min, or on the watcher) and install or uninstall only after the user taps it. Uninstall goes only through `CommandPolicy.uninstall` (`brew uninstall --formula|--cask <name>`) or moves an App Store app (with a receipt) to the Trash.

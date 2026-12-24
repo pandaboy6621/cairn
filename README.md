@@ -65,6 +65,10 @@ dnf and Flatpak packages, the taskbar or GNOME dock, and system settings); see
   Cairn writes a new snapshot only when something changed.
 - **Local folder or NAS.** Point Cairn at a mounted SMB share. If the NAS is offline, snapshots wait on
   your Mac and copy over when it's back.
+- **History you can read.** The Mac app's History page lists every backup with what was added, removed or
+  changed since the one before, and compares any of them with your Mac.
+- **Tells you when backups are stuck.** If the backup folder was renamed, or backups haven't reached it for
+  a day, Cairn says so on the Home page, in the menu bar and in a notification. CLI: `cairn health`.
 - **Automatic backups.** A background agent backs up on a schedule and soon after your settings change.
 - **Old snapshots cleaned up (optional).** Set a limit in Settings → Backups (keep the newest N, and
   optionally under a size) and each backup removes that computer's oldest snapshots over it. The newest 3
@@ -279,6 +283,7 @@ cairn backup
 cairn backup --to /Volumes/NAS/Cairn
 
 # Snapshot history and what changed
+cairn health                             # are backups reaching the backup folder? (--scan explains what's left out)
 cairn snapshots
 cairn snapshots --diff
 cairn snapshots --diff 2026-11-20 2026-11-21-101500

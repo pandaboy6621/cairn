@@ -3,12 +3,12 @@ import CairnCore
 import Foundation
 
 #if os(macOS)
-private let commands: [ParsableCommand.Type] = [Scan.self, Diff.self, Backup.self, Snapshots.self, AutoBackup.self, NASCommand.self, CLICommand.self, Restore.self,
+private let commands: [ParsableCommand.Type] = [Scan.self, Diff.self, Backup.self, Snapshots.self, Health.self, AutoBackup.self, NASCommand.self, CLICommand.self, Restore.self,
                                                 Dock.self, Displays.self, VaultCommand.self, SyncCommand.self, Export.self,
                                                 UpdateCommand.self]
 #else
 // Linux: backing up (also automatically), restoring (through the setup kit), the vault, folder sync and exporting. The Mac layout commands are macOS-only.
-private let commands: [ParsableCommand.Type] = [Scan.self, Diff.self, Backup.self, Snapshots.self, LinuxAutoBackup.self, LinuxRestore.self, VaultCommand.self, SyncCommand.self, Export.self]
+private let commands: [ParsableCommand.Type] = [Scan.self, Diff.self, Backup.self, Snapshots.self, Health.self, LinuxAutoBackup.self, LinuxRestore.self, VaultCommand.self, SyncCommand.self, Export.self]
 #endif
 
 @main
@@ -211,6 +211,33 @@ var appDefaults: UserDefaults? { AppFolder.defaults }
 
 /// The backup folder the app uses, so the CLI and the app agree.
 func appBackupFolder() -> URL { AppFolder.backupFolder }
+
+struct Health: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        abstract: "Check that backups are reaching the backup folder. Changes nothing.",
+        discussion: "Exits 1 if something needs attention. Add --scan to also explain what a scan leaves out."
+    )
+
+    @Flag(name: .long, help: "Scan this computer too, and explain anything left out.")
+    var scan = false
+
+    func run() throws {
+        #if os(macOS)
+        let agent = AutoBackupAgent().status
+        let (automatic, tool) = (agent != nil, agent?.cairn)
+        #else
+        let (automatic, tool): (Bool, String?) = (SystemdAutoBackup().status != nil, nil)
+        #endif
+        let health = BackupHealth.check(BackupRun(folder: appBackupFolder()), device: SetupScanner().device().name,
+                                        automatic: automatic, tool: tool)
+        print("Backup folder: \(BackupFolder.displayPath(health.folder)) (\(health.available ? "available" : "not available"))")
+        print("Last backup: \(health.lastBackup.map { HomeCardText.relative($0) } ?? "none yet")\(automatic ? ", automatic backups on" : "")")
+        let notices = health.notices() + (scan ? ScanNotices.explain(SetupScanner().scan().warnings) : [])
+        for n in notices { print("\n\(n.level == .warning ? "Needs attention" : "Note"): \(n.title)\n  \(n.detail)") }
+        if notices.isEmpty { print("Everything looks good.") }
+        if notices.contains(where: { $0.level == .warning }) { throw ExitCode(1) }
+    }
+}
 
 struct Backup: ParsableCommand {
     static let configuration = CommandConfiguration(

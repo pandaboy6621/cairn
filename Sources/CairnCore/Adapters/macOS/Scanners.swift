@@ -250,9 +250,10 @@ public struct DefaultsScanner: SetupScanning {
 
 func makeSetting(domain: String, key: String, value: Any) -> SettingItem? {
     guard let converted = PlistConverter.convert(value) else { return nil }
+    let abstract = KnownSettings.abstractKey(domain: domain, key: key)
     return SettingItem(
-        key: KnownSettings.abstractKey(domain: domain, key: key),
-        value: converted.value,
+        key: abstract,
+        value: abstract == DefaultAppHandler.settingKey ? DefaultAppHandler.stable(converted.value) : converted.value,
         platforms: ["macos"],
         adapter: SettingAdapters(macos: PreferenceRef(domain: domain, key: key, type: converted.type))
     )

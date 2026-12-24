@@ -67,29 +67,84 @@ public struct BackupRun: Sendable {
         return FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDir) && isDir.boolValue
     }
 
-    /// The selection to back up with when nobody is at the checklist: everything the
-    /// scan found, minus what the user unchecked last time.
-    public func previousExclusions(device: String) -> [String] {
-        (queueStore.latest(device: device) ?? store.latest(device: device))?.info.excluded ?? []
-    }
+    /// Copies of each computer's last snapshot (manifest and record, no secrets or fonts),
+    /// kept on this computer. With the backup folder offline, they still say what was
+    /// unchecked and what the last backup held.
+    var lastStore: SnapshotStore { SnapshotStore(root: queue.appendingPathComponent("last", isDirectory: true)) }
 
-    /// The newest snapshot's manifest for this device, queued or saved.
-    public func previousManifest(device: String) -> Manifest? {
-        if let q = queueStore.latest(device: device) { return try? queueStore.manifest(of: q) }
-        if let s = store.latest(device: device) { return try? store.manifest(of: s) }
+    /// The newest snapshot known here: queued, in the backup folder, or the local copy.
+    func newest(device: String) -> (snapshot: Snapshot, store: SnapshotStore)? {
+        for s in [queueStore, store, lastStore] {
+            if let found = s.latest(device: device) { return (found, s) }
+        }
         return nil
     }
 
-    /// A Mac that's asleep or has its lid closed reports no displays to a background
-    /// scan. That isn't a change: keep the last known arrangement and wallpaper so
-    /// the snapshot doesn't differ from the last one for no reason.
-    public static func keepingLayout(_ scan: Manifest, from previous: Manifest?) -> Manifest {
-        guard scan.layout.displays == nil, let previous, let displays = previous.layout.displays else { return scan }
-        var m = scan
-        m.layout.displays = displays
-        if m.layout.wallpaper == nil { m.layout.wallpaper = previous.layout.wallpaper }
-        return m
+    func rememberLast(_ snapshot: Snapshot) {
+        let fm = FileManager.default
+        let device = snapshot.info.device
+        guard lastStore.latest(device: device)?.info != snapshot.info else { return }
+        let dir = lastStore.deviceURL(device).appendingPathComponent("latest", isDirectory: true)
+        try? fm.removeItem(at: dir)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        // The record goes last: without it the copy doesn't count as a snapshot.
+        for name in [SnapshotStore.manifestName, SnapshotStore.infoName] {
+            guard let data = try? Data(contentsOf: snapshot.url.appendingPathComponent(name)),
+                  (try? data.write(to: dir.appendingPathComponent(name), options: .atomic)) != nil else { return }
+        }
     }
+
+    /// Connects the backup folder's share now, so what's read next (saved secrets, the
+    /// last snapshot, mounted shares) is really there. `run` won't try again.
+    public mutating func connectFirst() {
+        guard !isDefaultFolder else { return }
+        let outcome = connect(folder)
+        connect = { _ in outcome }
+    }
+
+    /// The selection to back up with when nobody is at the checklist: everything the
+    /// scan found, minus what the user unchecked last time.
+    public func previousExclusions(device: String) -> [String] {
+        newest(device: device)?.snapshot.info.excluded ?? []
+    }
+
+    /// The newest snapshot's manifest for this device: queued, saved, or remembered here.
+    public func previousManifest(device: String) -> Manifest? {
+        newest(device: device).flatMap { try? $0.store.manifest(of: $0.snapshot) }
+    }
+
+    /// Fills in what a background scan couldn't see, from the last snapshot, so the new
+    /// one doesn't differ for no reason:
+    /// - Asleep or with the lid closed there are no displays, and an undocked laptop has
+    ///   only its own: keep the arrangement with the external monitors.
+    /// - Just after waking, macOS can list no Wi-Fi networks at all.
+    /// - With the backup folder unreachable (`offline`), network shares aren't mounted.
+    public static func keepingUnseen(_ scan: Manifest, from previous: Manifest?, offline: Bool = false) -> Manifest {
+        guard let previous else { return scan }
+        var m = scan
+        if let old = previous.layout.displays {
+            let undocked = m.layout.displays.map { now in
+                !now.displays.contains { !$0.builtin } && old.displays.contains { !$0.builtin }
+            } ?? true
+            if undocked {
+                m.layout.displays = old
+                if let pictures = previous.layout.wallpaper?.pictures {
+                    let now = Dictionary((m.layout.wallpaper?.pictures ?? []).map { ($0.display, $0) }, uniquingKeysWith: { a, _ in a })
+                    m.layout.wallpaper = WallpaperLayout(pictures: pictures.map { now[$0.display] ?? $0 },
+                                                         include: m.layout.wallpaper?.include ?? true)
+                }
+            }
+        }
+        if !m.sensitive.contains(where: { $0.type == wifi }) {
+            m.sensitive += previous.sensitive.filter { $0.type == wifi }
+        }
+        if offline {
+            let seen = Set(m.shares.map(\.url))
+            m.shares += previous.shares.filter { !seen.contains($0.url) }
+        }
+        return m == scan ? scan : m.normalized()
+    }
+    private static let wifi = "wifi"
 
     /// Applies exclusions to a fresh scan. Returns the manifest to save and the
     /// exclusions to record (kept even for items not present now, so they stay
@@ -120,6 +175,9 @@ public struct BackupRun: Sendable {
                    at date: Date, force: Bool) throws -> Result {
         let connected = isDefaultFolder ? .nothingToDo : connect(folder)
         guard folderIsAvailable() else {
+            var manifest = manifest
+            // The vault is in the folder, so nothing sensitive could be selected: keep the last selection.
+            if manifest.sensitive.isEmpty { manifest.sensitive = previousManifest(device: manifest.device.name)?.sensitive ?? [] }
             switch try queueStore.save(manifest, excluded: excluded, trigger: trigger, at: date, force: force) {
             case .saved(let s): return Result(outcome: .queued(s), connected: connected)
             case .unchanged(let s): return Result(outcome: .unchanged(s), connected: connected)
@@ -132,11 +190,14 @@ public struct BackupRun: Sendable {
         let secrets = Self.secrets(for: manifest, from: VaultStore.readSecrets(in: folder, device: manifest.device.name))
         switch try store.save(manifest, excluded: excluded, trigger: trigger, at: date, force: force, secrets: secrets) {
         case .saved(let s):
+            rememberLast(s)
             // A clean-up problem never fails the backup that was just saved.
             let pruned = (try? SnapshotRetention.prune(store, device: manifest.device.name, policy: retention, apply: true))
                 ?? SnapshotRetention.Report()
             return Result(outcome: .saved(s), flushed: flushed, pruned: pruned, connected: connected)
-        case .unchanged(let s): return Result(outcome: .unchanged(s), flushed: flushed, connected: connected)
+        case .unchanged(let s):
+            rememberLast(s)
+            return Result(outcome: .unchanged(s), flushed: flushed, connected: connected)
         }
     }
 
@@ -152,9 +213,14 @@ public struct BackupRun: Sendable {
         var copied: [Snapshot] = []
         for queued in queueStore.list().reversed() {
             let manifest = try queueStore.manifest(of: queued)
+            // Queued without its secrets (they live in the folder): add them now.
+            var secrets = queueStore.secrets(of: queued)
+            if secrets.secrets.isEmpty {
+                secrets = Self.secrets(for: manifest, from: VaultStore.readSecrets(in: folder, device: manifest.device.name))
+            }
             if case .saved(let s) = try store.save(manifest, excluded: queued.info.excluded,
                                                     trigger: queued.info.trigger, at: queued.info.created,
-                                                    secrets: queueStore.secrets(of: queued)) {
+                                                    secrets: secrets) {
                 copied.append(s)
             }
             try queueStore.remove(queued)

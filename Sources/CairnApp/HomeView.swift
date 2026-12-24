@@ -9,13 +9,17 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
                 Header()
+                AttentionCards()
                 StatsRow()
                 HStack(alignment: .top, spacing: 16) {
                     BackupCard()
                     RestoreCard()
                     SyncCard()
                 }
-                Footnote()
+                VStack(alignment: .leading, spacing: 10) {
+                    NotesRow()
+                    Footnote()
+                }
             }
             .padding(28)
             .frame(maxWidth: 1100, alignment: .leading)
