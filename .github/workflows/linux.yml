@@ -48,6 +48,26 @@ jobs:
           echo "46fdd785094c7f6e545b61afcfb0f3d98d8eab243f644b4b17698c01d06083d1  /usr/local/bin/appimagetool" | sha256sum -c -
           chmod 755 /usr/local/bin/appimagetool
 
+      # The GNOME libraries come from a small server that is sometimes down: keep
+      # what was fetched (pinned by Package.resolved), and retry for a while.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .build/repositories
+            .build/checkouts
+            .build/workspace-state.json
+          key: swift-packages-${{ hashFiles('Package.swift', 'Package.resolved') }}
+
+      - name: Fetch packages
+        run: |
+          for try in $(seq 1 15); do
+            swift package resolve && exit 0
+            echo "Attempt $try failed; trying again in 30 seconds."
+            sleep 30
+          done
+          echo "::error::Couldn't fetch the Swift packages."
+          exit 1
+
       - name: Test
         run: swift test
 
